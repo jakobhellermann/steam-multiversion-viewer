@@ -152,7 +152,7 @@ function SettingsForm({ config, onSaved }: { config: Config; onSaved: () => void
       }}
     >
       <label className="block">
-        <span className="text-sm text-slate-400">Chunk & manifest store root</span>
+        <span className="text-sm text-slate-400">Store root</span>
         <input
           type="text"
           value={storeRoot}
@@ -161,8 +161,8 @@ function SettingsForm({ config, onSaved }: { config: Config; onSaved: () => void
           spellCheck={false}
         />
         <p className="mt-1 text-xs text-slate-500">
-          Directory holding <code>chunks/</code> and <code>manifests/</code>. Created on save if it
-          doesn't exist.
+          Directory containing the chunked compressed steam files, and manifest information. Created
+          on save if it doesn't exist.
         </p>
       </label>
 
@@ -176,8 +176,7 @@ function SettingsForm({ config, onSaved }: { config: Config; onSaved: () => void
           spellCheck={false}
         />
         <p className="mt-1 text-xs text-slate-500">
-          Where the depot tree appears when you click the mount button. Created on first mount;
-          changes take effect after the next stop/start.
+          Where the depot tree appears when you click the mount button. Created on first mount.
         </p>
       </label>
 

@@ -130,12 +130,27 @@ function PendingPanel({ pending }: { pending: NonNullable<AuthStatus["pending"]>
     const canSubmit = code.trim() !== "" && !codeMutation.isPending;
     return (
       <div className="space-y-4">
-        <p className="text-sm text-slate-400">
-          Enter the Steam Guard code ({pending.code_type}).
-          {pending.details && (
-            <span className="block text-xs text-slate-500">{pending.details}</span>
-          )}
-        </p>
+        {pending.device_available ? (
+          <>
+            <p className="text-sm text-slate-400">Approve the login the the steam app.</p>
+            <p className="text-sm text-slate-400">
+              Alternatively, enter the code from "Get Steam Guard Code"
+              {pending.details && (
+                <span className="block text-xs text-slate-500">{pending.details}</span>
+              )}
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="text-sm text-slate-400">
+              Enter the code from "Get Steam Guard Code" in the app
+              {pending.details && (
+                <span className="block text-xs text-slate-500">{pending.details}</span>
+              )}
+            </p>
+          </>
+        )}
+
         <form
           className="space-y-4"
           onSubmit={(e) => {
@@ -161,11 +176,6 @@ function PendingPanel({ pending }: { pending: NonNullable<AuthStatus["pending"]>
             {codeMutation.isPending ? "Submitting…" : "Submit code"}
           </button>
         </form>
-        {pending.device_available && (
-          <p className="text-xs text-slate-500">
-            …or just confirm the login in your Steam mobile app
-          </p>
-        )}
         {codeMutation.error && (
           <ErrorBox title="Could not submit" error={codeMutation.error as Error} />
         )}
