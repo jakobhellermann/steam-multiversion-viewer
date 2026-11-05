@@ -7,6 +7,7 @@ use axum::Json;
 use axum::extract::State;
 
 use crate::http::ApiError;
+use crate::routes::library::{AppInfo, app_manifest_refs};
 use crate::state::AppState;
 use crate::state::mount::{
     MountControlError, MountDeps, MountStatus, ProjfsEnableOutcome, prompt_enable_projfs,
@@ -45,6 +46,18 @@ pub async fn start(State(state): State<AppState>) -> Result<Json<StartResult>, A
         .expect("store_index poisoned")
         .indexed()
         .collect::<Vec<_>>();
+    // the current manifests of every app whose info is cached, so an app shows
+    // up once it was looked at, before any of its manifests is downloaded
+    let heads: Vec<_> = state
+        .disk_cache
+        .list::<AppInfo>("app_info")?
+        .into_iter()
+        .flat_map(|(_, info)| {
+            app_manifest_refs(&info, &[])
+                .into_iter()
+                .map(move |r| (info.appid, r.depot_id, r.manifest_id, r.branch))
+        })
+        .collect();
     let mountpoint = cfg.mountpoint.as_std_path().to_path_buf();
     let result = state
         .mount
@@ -58,6 +71,7 @@ pub async fn start(State(state): State<AppState>) -> Result<Json<StartResult>, A
             },
             index_snapshot.into_iter(),
             &state.extra_manifests,
+            heads,
         )
         .await;
     match result {

@@ -207,6 +207,14 @@ pub async fn app_info_or_fetch(state: &AppState, appid: AppId) -> Result<AppInfo
 /// App info from Steam, persisted as the last fetched copy.
 pub async fn fetch_app_info(state: &AppState, appid: AppId) -> Result<AppInfo> {
     let info = state.steam().await?.depot.app_info(appid.0).await?;
+    // the app's current manifests join a running mount
+    for (&depot_id, depot) in &info.depots.depots {
+        for (branch, manifest) in &depot.manifests {
+            state
+                .mount
+                .register(appid, DepotId(depot_id), ManifestId(manifest.gid), branch);
+        }
+    }
 
     let asset_url = |hash: &str, ext: &str| {
         format!(

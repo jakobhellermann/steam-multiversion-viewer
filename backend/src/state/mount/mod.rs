@@ -2,12 +2,13 @@
 //! Mount manager.
 //!
 //! Owns a single optional mount that the user toggles via the
-//! `/api/mount/*` routes. When started, every manifest currently in the
-//! store index (plus every entry in `extra_manifests.json`) is
-//! registered lazily so the depot files appear at
-//! `<mountpoint>/<app_id>/<depot_id>/<manifest_gid>/…` without
-//! pre-fetching anything — the first filesystem op on a manifest
-//! triggers the actual manifest open.
+//! `/api/mount/*` routes. When started, every manifest the viewer knows of
+//! — in the store index, in `extra_manifests.json`, and the heads of every
+//! app whose info is cached — is registered lazily so the depot files
+//! appear at `<mountpoint>/<app_id>/<depot_id>/<manifest_gid>/…` without
+//! pre-fetching anything; the first filesystem op on a manifest triggers
+//! the actual manifest open. Manifests the viewer learns of while mounted
+//! join the same way through [`MountManager::register`].
 //!
 //! The active mount holds onto an [`Arc<SteamClient>`] and
 //! [`Arc<DepotStore>`] cloned out of `AppState`, so it survives
@@ -25,6 +26,7 @@ use std::sync::Arc;
 use serde_json::json;
 
 use parking_lot::Mutex;
+use steam_depot_mount::AddError;
 use steam_depot_vfs::DepotStore;
 use tokio::runtime::Handle;
 
@@ -52,6 +54,7 @@ enum Slot {
 struct Active {
     mount: Arc<Backend>,
     mountpoint: PathBuf,
+    deps: MountDeps,
 }
 
 /// What each lazy mount entry needs to open its manifest on first access.
@@ -102,8 +105,9 @@ impl MountManager {
         }
     }
 
-    /// Mount at `mountpoint` and register every entry in `index_snapshot`
-    /// plus every row in `extra_manifests` as a lazy entry. The snapshot is
+    /// Mount at `mountpoint` and register every entry in `index_snapshot`,
+    /// every row in `extra_manifests`, and every one of `heads` (manifests
+    /// with the branch to request them on) as a lazy entry. The snapshot is
     /// taken by the caller (typically
     /// `store_index.read().iter_indexed().collect()`) so we don't hold the
     /// read lock across the mount start.
@@ -114,6 +118,7 @@ impl MountManager {
         deps: MountDeps,
         index_snapshot: impl IntoIterator<Item = (AppId, DepotId, ManifestId)>,
         extra_manifests: &ExtraManifestsStore,
+        heads: impl IntoIterator<Item = (AppId, DepotId, ManifestId, String)>,
     ) -> Result<MountStatus, MountControlError> {
         self.reserve()?;
         let mount = match start_backend(&mountpoint, rt).await {
@@ -133,7 +138,14 @@ impl MountManager {
             if !seen.insert((app_id, depot_id, manifest_id)) {
                 continue;
             }
-            register_one(&mount, &deps, app_id, depot_id, manifest_id, "public");
+            register_one(
+                &mount,
+                &deps,
+                app_id,
+                depot_id,
+                manifest_id,
+                "public".to_owned(),
+            );
             registered += 1;
         }
         for (app_id, entries) in extra_manifests.get_all() {
@@ -142,9 +154,16 @@ impl MountManager {
                     continue;
                 }
                 let branch = e.branch.as_deref().unwrap_or("public").to_string();
-                register_one_with_branch(&mount, &deps, app_id, e.depot_id, e.manifest_id, branch);
+                register_one(&mount, &deps, app_id, e.depot_id, e.manifest_id, branch);
                 registered += 1;
             }
+        }
+        for (app_id, depot_id, manifest_id, branch) in heads {
+            if !seen.insert((app_id, depot_id, manifest_id)) {
+                continue;
+            }
+            register_one(&mount, &deps, app_id, depot_id, manifest_id, branch);
+            registered += 1;
         }
 
         tracing::info!(
@@ -155,8 +174,31 @@ impl MountManager {
         *self.slot.lock() = Some(Slot::Mounted(Active {
             mount: Arc::clone(&mount),
             mountpoint: mountpoint.clone(),
+            deps,
         }));
         Ok(MountStatus::Mounted { mountpoint })
+    }
+
+    /// Add a manifest to the running mount, if there is one, so a manifest
+    /// the viewer learns of after the mount started shows up without a
+    /// remount. One already in the mount stays as it is.
+    pub fn register(
+        &self,
+        app_id: AppId,
+        depot_id: DepotId,
+        manifest_id: ManifestId,
+        branch: &str,
+    ) {
+        if let Some(Slot::Mounted(active)) = &*self.slot.lock() {
+            register_one(
+                &active.mount,
+                &active.deps,
+                app_id,
+                depot_id,
+                manifest_id,
+                branch.to_owned(),
+            );
+        }
     }
 
     /// Best-effort unmount for process teardown. A mount left behind
@@ -212,24 +254,6 @@ fn register_one(
     app_id: AppId,
     depot_id: DepotId,
     manifest_id: ManifestId,
-    branch: &str,
-) {
-    register_one_with_branch(
-        mount,
-        deps,
-        app_id,
-        depot_id,
-        manifest_id,
-        branch.to_string(),
-    )
-}
-
-fn register_one_with_branch(
-    mount: &Backend,
-    deps: &MountDeps,
-    app_id: AppId,
-    depot_id: DepotId,
-    manifest_id: ManifestId,
     branch: String,
 ) {
     let creation_time = deps
@@ -270,8 +294,9 @@ fn register_one_with_branch(
         },
         creation_time,
     );
-    if let Err(e) = res {
-        tracing::warn!(%app_id, %depot_id, %manifest_id, %e, "mount add_lazy failed");
+    match res {
+        Ok(_) | Err(AddError::AlreadyMounted { .. }) => {}
+        Err(e) => tracing::warn!(%app_id, %depot_id, %manifest_id, %e, "mount add_lazy failed"),
     }
 }
 

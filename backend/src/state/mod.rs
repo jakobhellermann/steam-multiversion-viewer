@@ -222,6 +222,7 @@ impl AppState {
         if fresh {
             // A newly-cached manifest changes the manifest→chunk graph.
             self.invalidate_store_model();
+            self.mount.register(app_id, depot_id, manifest_id, branch);
         }
         tracing::trace!(
             depot_id = %depot_id,

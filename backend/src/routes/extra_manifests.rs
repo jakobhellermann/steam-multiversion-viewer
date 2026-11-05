@@ -89,6 +89,12 @@ pub async fn put_extra_manifests(
 ) -> Result<Json<Vec<ExtraManifestEntryDto>>> {
     let entries = body.entries.into_iter().map(Into::into).collect();
     let saved = state.extra_manifests.set(appid, entries)?;
+    for entry in &saved {
+        let branch = entry.branch.as_deref().unwrap_or("public");
+        state
+            .mount
+            .register(appid, entry.depot_id, entry.manifest_id, branch);
+    }
     Ok(Json(saved.into_iter().map(Into::into).collect()))
 }
 
