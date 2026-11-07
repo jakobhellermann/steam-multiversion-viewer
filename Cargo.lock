@@ -3541,7 +3541,7 @@ dependencies = [
 [[package]]
 name = "projfs"
 version = "0.1.0"
-source = "git+https://github.com/jakobhellermann/steam-depot-vfs#472ee52710f5b20c296641449dd9a0f7cfd0a277"
+source = "git+https://github.com/jakobhellermann/steam-depot-vfs#10c3310bc35a4800e2d39505d4bc6658605d1a9b"
 dependencies = [
  "windows",
 ]
@@ -4621,7 +4621,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 [[package]]
 name = "steam-depot-mount"
 version = "0.1.0"
-source = "git+https://github.com/jakobhellermann/steam-depot-vfs#472ee52710f5b20c296641449dd9a0f7cfd0a277"
+source = "git+https://github.com/jakobhellermann/steam-depot-vfs#10c3310bc35a4800e2d39505d4bc6658605d1a9b"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4641,7 +4641,7 @@ dependencies = [
 [[package]]
 name = "steam-depot-vfs"
 version = "0.1.0"
-source = "git+https://github.com/jakobhellermann/steam-depot-vfs#472ee52710f5b20c296641449dd9a0f7cfd0a277"
+source = "git+https://github.com/jakobhellermann/steam-depot-vfs#10c3310bc35a4800e2d39505d4bc6658605d1a9b"
 dependencies = [
  "bytes",
  "directories",

@@ -116,22 +116,31 @@ function VibrancySection({ config, onSaved }: { config: Config; onSaved: () => v
 function SettingsForm({ config, onSaved }: { config: Config; onSaved: () => void }) {
   const [storeRoot, setStoreRoot] = useState(config.store_root);
   const [mountpoint, setMountpoint] = useState(config.mountpoint);
+  const [mountByName, setMountByName] = useState(config.mount_by_name);
   const [exportDir, setExportDir] = useState(config.export_dir);
 
   useEffect(() => {
     setStoreRoot(config.store_root);
     setMountpoint(config.mountpoint);
+    setMountByName(config.mount_by_name);
     setExportDir(config.export_dir);
-  }, [config.store_root, config.mountpoint, config.export_dir]);
+  }, [config.store_root, config.mountpoint, config.mount_by_name, config.export_dir]);
 
   const mutation = useMutation({
-    mutationFn: () => patchConfig({ store_root: storeRoot, mountpoint, export_dir: exportDir }),
+    mutationFn: () =>
+      patchConfig({
+        store_root: storeRoot,
+        mountpoint,
+        mount_by_name: mountByName,
+        export_dir: exportDir,
+      }),
     onSuccess: () => onSaved(),
   });
 
   const dirty =
     storeRoot !== config.store_root ||
     mountpoint !== config.mountpoint ||
+    mountByName !== config.mount_by_name ||
     exportDir !== config.export_dir;
 
   return (
@@ -169,6 +178,24 @@ function SettingsForm({ config, onSaved }: { config: Config; onSaved: () => void
         <p className="mt-1 text-xs text-slate-500">
           Where the depot tree appears when you click the mount button. Created on first mount;
           changes take effect after the next stop/start.
+        </p>
+      </label>
+
+      <label className="block">
+        <span className="flex cursor-pointer items-center gap-2 text-sm text-slate-400 select-none">
+          <input
+            type="checkbox"
+            checked={mountByName}
+            onChange={(e) => setMountByName(e.target.checked)}
+            className="accent-sky-500"
+          />
+          Name mounted folders by game and version
+        </span>
+        <p className="mt-1 text-xs text-slate-500">
+          <code>&lt;game&gt;/&lt;depot&gt;/&lt;version&gt;</code> instead of{" "}
+          <code>&lt;app id&gt;/&lt;depot&gt;/&lt;manifest id&gt;</code>. The first listing of a
+          depot folder detects the version of each of its manifests, which can take a while. Takes
+          effect after the next stop/start.
         </p>
       </label>
 

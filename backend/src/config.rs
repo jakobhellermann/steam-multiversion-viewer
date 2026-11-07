@@ -9,6 +9,10 @@ pub struct Config {
     pub store_root: Utf8PathBuf,
     #[serde(default = "default_mountpoint")]
     pub mountpoint: Utf8PathBuf,
+    /// Mount layout: `<app name>/<depot id>/<game version>` instead of
+    /// `<app id>/<depot id>/<manifest id>`.
+    #[serde(default = "default_mount_by_name")]
+    pub mount_by_name: bool,
     /// Root for manifest exports; each export gets its own subdirectory below it.
     #[serde(default = "default_export_dir")]
     pub export_dir: Utf8PathBuf,
@@ -25,11 +29,16 @@ impl Default for Config {
         Self {
             store_root: default_store_root(),
             mountpoint: default_mountpoint(),
+            mount_by_name: default_mount_by_name(),
             export_dir: default_export_dir(),
             vibrancy_effect: default_vibrancy_effect(),
             vibrancy_tint: default_vibrancy_tint(),
         }
     }
+}
+
+fn default_mount_by_name() -> bool {
+    true
 }
 
 fn default_vibrancy_effect() -> VibrancyEffect {

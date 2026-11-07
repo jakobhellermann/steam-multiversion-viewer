@@ -20,6 +20,7 @@ use super::Result;
 #[schema(example = json!({
     "store_root": "/home/alice/.local/share/steam-multiversion-viewer/store",
     "mountpoint": "/home/alice/steam-vfs",
+    "mount_by_name": true,
     "restart_required": false
 }))]
 pub struct ConfigDto {
@@ -27,6 +28,7 @@ pub struct ConfigDto {
     pub store_root: Utf8PathBuf,
     #[schema(value_type = String)]
     pub mountpoint: Utf8PathBuf,
+    pub mount_by_name: bool,
     #[schema(value_type = String)]
     pub export_dir: Utf8PathBuf,
     pub vibrancy_effect: VibrancyEffect,
@@ -41,6 +43,7 @@ pub struct PatchConfig {
     pub store_root: Option<Utf8PathBuf>,
     #[schema(value_type = String)]
     pub mountpoint: Option<Utf8PathBuf>,
+    pub mount_by_name: Option<bool>,
     #[schema(value_type = String)]
     pub export_dir: Option<Utf8PathBuf>,
     pub vibrancy_effect: Option<VibrancyEffect>,
@@ -55,6 +58,7 @@ pub fn build_config_dto(state: &AppState, saved: Config) -> ConfigDto {
         restart_required: saved.store_root != state.initial_config.store_root,
         store_root: saved.store_root,
         mountpoint: saved.mountpoint,
+        mount_by_name: saved.mount_by_name,
         export_dir: saved.export_dir,
         vibrancy_effect: saved.vibrancy_effect,
         vibrancy_tint: saved.vibrancy_tint,
@@ -98,6 +102,9 @@ pub async fn patch_config(
         // Only validated when the user actually starts the mount; we
         // intentionally don't create the dir here.
         cfg.mountpoint = mountpoint;
+    }
+    if let Some(mount_by_name) = body.mount_by_name {
+        cfg.mount_by_name = mount_by_name;
     }
     if let Some(export_dir) = body.export_dir {
         cfg.export_dir = export_dir;

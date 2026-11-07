@@ -723,6 +723,7 @@ export type VibrancyEffect = "none" | "mica" | "acrylic";
 export type Config = {
   store_root: string;
   mountpoint: string;
+  mount_by_name: boolean;
   export_dir: string;
   vibrancy_effect: VibrancyEffect;
   vibrancy_tint: number;
@@ -736,6 +737,7 @@ export function fetchConfig(): Promise<Config> {
 export async function patchConfig(patch: {
   store_root?: string;
   mountpoint?: string;
+  mount_by_name?: boolean;
   export_dir?: string;
   vibrancy_effect?: VibrancyEffect;
   vibrancy_tint?: number;

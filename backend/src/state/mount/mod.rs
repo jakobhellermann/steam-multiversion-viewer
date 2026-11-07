@@ -7,7 +7,9 @@
 //! app whose info is cached — is registered lazily so the depot files
 //! appear at `<mountpoint>/<app_id>/<depot_id>/<manifest_gid>/…` without
 //! pre-fetching anything; the first filesystem op on a manifest triggers
-//! the actual manifest open. Manifests the viewer learns of while mounted
+//! the actual manifest open. With [`MountNaming`] the layout is
+//! `<app name>/<depot_id>/<game version>` instead, the versions detected
+//! when a depot dir is first listed. Manifests the viewer learns of while mounted
 //! join the same way through [`MountManager::register`].
 //!
 //! The active mount holds onto an [`Arc<SteamClient>`] and
@@ -19,7 +21,9 @@
 //! ProjFS on Windows. The platform specifics live in [`platform`]; this
 //! module is back-end-neutral.
 
+use std::future::Future;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::Arc;
 
 #[allow(unused_imports)]
@@ -63,6 +67,19 @@ pub struct MountDeps {
     pub steam: Arc<SteamClient>,
     pub store: Arc<DepotStore>,
     pub downloads: Arc<ChunkService>,
+    /// Set for the `<app name>/<depot id>/<game version>` layout.
+    pub naming: Option<MountNaming>,
+}
+
+pub type VersionFuture =
+    Pin<Box<dyn Future<Output = Result<Option<String>, std::io::Error>> + Send>>;
+
+/// Sources of the names in the `<app name>/<depot id>/<game version>` layout.
+#[derive(Clone)]
+pub struct MountNaming {
+    pub app_name: Arc<dyn Fn(AppId) -> Result<Option<String>, std::io::Error> + Send + Sync>,
+    /// A manifest's game version, `None` where it has none.
+    pub version: Arc<dyn Fn(AppId, DepotId, ManifestId, String) -> VersionFuture + Send + Sync>,
 }
 
 impl Default for MountManager {
@@ -262,16 +279,15 @@ fn register_one(
         .ok()
         .flatten()
         .map(|m| m.creation_time);
-    let deps = deps.clone();
-    let res = mount.add_lazy(
-        app_id.0,
-        depot_id.0,
-        manifest_id.0,
+    let opener = {
+        let deps = deps.clone();
+        let branch = branch.clone();
         move || {
             let MountDeps {
                 steam,
                 store,
                 downloads,
+                ..
             } = deps.clone();
             let branch = branch.clone();
             async move {
@@ -291,9 +307,29 @@ fn register_one(
                     .await
                     .map_err(|e| std::io::Error::other(e.to_string()))
             }
-        },
-        creation_time,
-    );
+        }
+    };
+    let res = match &deps.naming {
+        None => mount.add_lazy(app_id.0, depot_id.0, manifest_id.0, opener, creation_time),
+        Some(naming) => {
+            let app_name = || {
+                (naming.app_name)(app_id).unwrap_or_else(|e| {
+                    tracing::error!(%app_id, %e, "app name unreadable, its mount dir is named by id");
+                    None
+                })
+            };
+            let version = Arc::clone(&naming.version);
+            mount.add_lazy_named(
+                app_id.0,
+                app_name,
+                depot_id.0,
+                manifest_id.0,
+                opener,
+                move || version(app_id, depot_id, manifest_id, branch.clone()),
+                creation_time,
+            )
+        }
+    };
     match res {
         Ok(_) | Err(AddError::AlreadyMounted { .. }) => {}
         Err(e) => tracing::warn!(%app_id, %depot_id, %manifest_id, %e, "mount add_lazy failed"),

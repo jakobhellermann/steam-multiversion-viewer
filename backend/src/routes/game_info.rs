@@ -79,16 +79,39 @@ pub async fn game_info(
 ) -> Result<Json<GameInfo>> {
     // Not browser-cached although immutable: requests must reach the backend so the result
     // lands in the disk cache the preload reads.
+    Ok(Json(
+        cached_game_info(&state, appid, depot_id, manifest_id, &q.branch).await?,
+    ))
+}
+
+/// A manifest's game info from the disk cache, detected and cached on a miss.
+pub async fn cached_game_info(
+    state: &AppState,
+    appid: AppId,
+    depot_id: DepotId,
+    manifest_id: ManifestId,
+    branch: &str,
+) -> Result<GameInfo> {
     let key = cache_key(depot_id, manifest_id);
     if let Some((cached, _)) = state.disk_cache.read(&key)? {
-        return Ok(Json(cached));
+        return Ok(cached);
     }
-    let info = detect(&state, appid, depot_id, manifest_id, &q.branch).await?;
+    let info = detect(state, appid, depot_id, manifest_id, branch).await?;
     // Without the unity feature every manifest reads as engine-less, which must not stick.
     if cfg!(feature = "unity") {
         state.disk_cache.write(&key, &info)?;
     }
-    Ok(Json(info))
+    Ok(info)
+}
+
+impl GameInfo {
+    /// The developer-set version of the game, where the engine exposes one.
+    pub fn game_version(&self) -> Option<&str> {
+        match &self.engine {
+            Some(EngineInfo::Unity { bundle_version, .. }) => bundle_version.as_deref(),
+            None => None,
+        }
+    }
 }
 
 /// Disk-cache key of a manifest's game info; immutable like the manifest itself.

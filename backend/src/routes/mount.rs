@@ -7,10 +7,12 @@ use axum::Json;
 use axum::extract::State;
 
 use crate::http::ApiError;
-use crate::routes::library::{AppInfo, app_manifest_refs};
+use crate::routes::game_info::cached_game_info;
+use crate::routes::library::{AppInfo, app_info_cache_key, app_manifest_refs};
 use crate::state::AppState;
 use crate::state::mount::{
-    MountControlError, MountDeps, MountStatus, ProjfsEnableOutcome, prompt_enable_projfs,
+    MountControlError, MountDeps, MountNaming, MountStatus, ProjfsEnableOutcome,
+    prompt_enable_projfs,
 };
 
 /// Result of `POST /api/mount/start`.
@@ -68,6 +70,7 @@ pub async fn start(State(state): State<AppState>) -> Result<Json<StartResult>, A
                 steam,
                 store: Arc::clone(&state.store),
                 downloads: Arc::clone(&state.downloads),
+                naming: cfg.mount_by_name.then(|| mount_naming(&state)),
             },
             index_snapshot.into_iter(),
             &state.extra_manifests,
@@ -115,6 +118,28 @@ pub async fn stop(State(state): State<AppState>) -> Result<Json<MountStatus>, Ap
 #[tracing::instrument(skip_all)]
 pub async fn status(State(state): State<AppState>) -> Json<MountStatus> {
     Json(state.mount.status())
+}
+
+fn mount_naming(state: &AppState) -> MountNaming {
+    let names_state = state.clone();
+    let version_state = state.clone();
+    MountNaming {
+        app_name: Arc::new(move |appid| {
+            Ok(names_state
+                .disk_cache
+                .read::<AppInfo>(&app_info_cache_key(appid))?
+                .map(|(info, _)| info.name))
+        }),
+        version: Arc::new(move |appid, depot_id, manifest_id, branch| {
+            let state = version_state.clone();
+            Box::pin(async move {
+                let info = cached_game_info(&state, appid, depot_id, manifest_id, &branch)
+                    .await
+                    .map_err(|e| std::io::Error::other(e.message))?;
+                Ok(info.game_version().map(str::to_owned))
+            })
+        }),
+    }
 }
 
 fn mount_err(e: MountControlError) -> ApiError {
