@@ -5,8 +5,6 @@
 //! namespace tree. Bundle self-reference keys carry their bundle's
 //! group and size as the badge.
 
-use std::sync::Arc;
-
 use anyhow::Result;
 use rabex_env::addressables::catalog::ResourceLocation;
 
@@ -39,8 +37,9 @@ pub(crate) fn build_root(view: &CatalogView, file_label: &str) -> Node {
 /// Key rows grouped by their `/` path prefix.
 fn key_children(view: &CatalogView) -> Vec<Node> {
     let mut children = Vec::new();
-    for (key, locations) in &view.keys {
-        let node = key_row(key, locations);
+    for key in view.keys.keys() {
+        let locations = view.key_locations(key);
+        let node = key_row(key, &locations);
         crate::unity::addressables::insert_key_group(&mut children, key, node);
     }
     set_group_badges(&mut children);
@@ -48,7 +47,7 @@ fn key_children(view: &CatalogView) -> Vec<Node> {
 }
 
 /// Label/badge/facet shape shared by single-tree and diff rows.
-pub(crate) fn key_row(key: &str, locations: &[Arc<ResourceLocation>]) -> Node {
+pub(crate) fn key_row(key: &str, locations: &[&ResourceLocation]) -> Node {
     let mut node = Node::leaf(format!("key:{key}"), key, "key");
     node.has_content = true;
     if let Some((loc, abro)) = self_bundle(locations) {

@@ -5,7 +5,6 @@
 //! `mod:`-paired across the differing file names.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use anyhow::Result;
 use rabex_env::addressables::catalog::ResourceLocation;
@@ -25,8 +24,10 @@ pub fn build_diff(
     target_bytes: &[u8],
     file_label: &str,
 ) -> Result<StructuredTree> {
-    let base = view(&parse_catalog(base_bytes)?);
-    let target = view(&parse_catalog(target_bytes)?);
+    let base_catalog = parse_catalog(base_bytes)?;
+    let target_catalog = parse_catalog(target_bytes)?;
+    let base = view(&base_catalog);
+    let target = view(&target_catalog);
     Ok(build_diff_from_views(&base, &target, file_label))
 }
 
@@ -62,33 +63,35 @@ fn diff_key_rows(base: &CatalogView, target: &CatalogView) -> Vec<Node> {
     let base_self_keys = self_keys(base);
 
     let mut rows = Vec::new();
-    for (key, locations) in &base.keys {
-        match self_bundle(locations) {
+    for (key, _) in &base.keys {
+        let locations = base.key_locations(key);
+        match self_bundle(&locations) {
             Some((_, abro)) => {
                 rows.push(match target_self_keys.get(abro.bundle_name.as_str()) {
                     Some((target_key, target_locations)) => {
-                        matched_self_key_row(key, locations, target_key, target_locations)
+                        matched_self_key_row(key, &locations, target_key, target_locations)
                     }
-                    None => one_sided_key_row(key, locations, NodeStatus::Added, Side::Base),
+                    None => one_sided_key_row(key, &locations, NodeStatus::Added, Side::Base),
                 });
             }
             None => {
                 rows.push(match target.keys.get(key) {
-                    Some(target_locations) => matched_key_row(key, locations, target_locations),
-                    None => one_sided_key_row(key, locations, NodeStatus::Added, Side::Base),
+                    Some(_) => matched_key_row(key, base, &locations, target),
+                    None => one_sided_key_row(key, &locations, NodeStatus::Added, Side::Base),
                 });
             }
         }
     }
-    for (key, locations) in &target.keys {
+    for key in target.keys.keys() {
         // Self-keys of bundles that exist on both sides were already
         // paired in the base loop; only genuinely new bundles remain.
-        let handled = self_bundle(locations)
+        let locations = target.key_locations(key);
+        let handled = self_bundle(&locations)
             .is_some_and(|(_, abro)| base_self_keys.contains_key(abro.bundle_name.as_str()));
         if !handled && !base.keys.contains_key(key) {
             rows.push(one_sided_key_row(
                 key,
-                locations,
+                &locations,
                 NodeStatus::Removed,
                 Side::Target,
             ));
@@ -98,12 +101,15 @@ fn diff_key_rows(base: &CatalogView, target: &CatalogView) -> Vec<Node> {
 }
 
 /// Bundle self-reference keys of one side, indexed by stable name.
-fn self_keys(view: &CatalogView) -> BTreeMap<String, (&String, &[Arc<ResourceLocation>])> {
+fn self_keys<'a>(
+    view: &'a CatalogView,
+) -> BTreeMap<String, (&'a String, Vec<&'a ResourceLocation>)> {
     view.keys
-        .iter()
-        .filter_map(|(key, locations)| {
-            self_bundle(locations)
-                .map(|(_, abro)| (abro.bundle_name.to_string(), (key, locations.as_slice())))
+        .keys()
+        .filter_map(|key| {
+            let locations = view.key_locations(key);
+            self_bundle(&locations)
+                .map(|(_, abro)| (abro.bundle_name.to_string(), (key, locations)))
         })
         .collect()
 }
@@ -113,9 +119,9 @@ fn self_keys(view: &CatalogView) -> BTreeMap<String, (&String, &[Arc<ResourceLoc
 /// the size delta, or `rebuilt` when only the hash moved.
 fn matched_self_key_row(
     key: &str,
-    base: &[Arc<ResourceLocation>],
+    base: &[&ResourceLocation],
     target_key: &str,
-    target: &[Arc<ResourceLocation>],
+    target: &[&ResourceLocation],
 ) -> Node {
     let mut node = crate::unity::addressables::tree::key_row(key, base);
     if let (Some((base_loc, base_abro)), Some((_, target_abro))) =
@@ -145,24 +151,30 @@ fn matched_self_key_row(
 /// internal id, type, or dependency bundles moved.
 fn matched_key_row(
     key: &str,
-    base: &[Arc<ResourceLocation>],
-    target: &[Arc<ResourceLocation>],
+    base: &CatalogView,
+    base_locations: &[&ResourceLocation],
+    target: &CatalogView,
 ) -> Node {
-    let changed = signatures(base) != signatures(target);
-    let mut node = crate::unity::addressables::tree::key_row(key, base);
+    let target_locations = target.key_locations(key);
+    let changed = signatures(base_locations, base.all_locations())
+        != signatures(&target_locations, target.all_locations());
+    let mut node = crate::unity::addressables::tree::key_row(key, base_locations);
     node.status = Some(changed_status(changed));
     node
 }
 
-fn signatures(locations: &[Arc<ResourceLocation>]) -> Vec<String> {
-    let mut sigs: Vec<String> = locations.iter().map(|l| location_signature(l)).collect();
+fn signatures(locations: &[&ResourceLocation], all: &[ResourceLocation]) -> Vec<String> {
+    let mut sigs: Vec<String> = locations
+        .iter()
+        .map(|l| location_signature(l, all))
+        .collect();
     sigs.sort();
     sigs
 }
 
 fn one_sided_key_row(
     key: &str,
-    locations: &[Arc<ResourceLocation>],
+    locations: &[&ResourceLocation],
     status: NodeStatus,
     side: Side,
 ) -> Node {

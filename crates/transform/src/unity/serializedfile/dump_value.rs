@@ -306,13 +306,10 @@ fn read_bundle_object<'env, R: EnvResolver, P: TypeTreeProvider>(
     let entry_bytes = bundle
         .read_at(archive_entry)?
         .ok_or_else(|| anyhow::anyhow!("entry {archive_entry} not found in bundle"))?;
-    let mut sf = SerializedFile::from_reader(&mut Cursor::new(entry_bytes.as_slice()))?;
-    // Bundle entry SerializedFiles usually omit the unity version (it
-    // lives at the bundle level), but typetree reads resolve against the
-    // file's own version — backfill from the env.
-    if sf.m_UnityVersion.is_none() {
-        sf.m_UnityVersion = Some(unity_version);
-    }
+    let sf = SerializedFile::from_reader_with_version(
+        &mut Cursor::new(entry_bytes.as_slice()),
+        &unity_version,
+    )?;
     let file = env.insert_cache(archive_entry.into(), sf, Data::InMemory(entry_bytes));
     let (class_id, value) = {
         let object = file.object_at::<Value>(path_id)?;

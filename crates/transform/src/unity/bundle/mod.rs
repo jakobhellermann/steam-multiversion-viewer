@@ -121,15 +121,14 @@ where
     let bytes = bundle
         .read_at(entry_path)?
         .with_context(|| format!("entry {entry_path} unexpectedly absent"))?;
-    let mut sf = SerializedFile::from_reader(&mut Cursor::new(bytes.as_slice()))?;
-    // Bundle entry SerializedFiles omit the unity version (it lives at
-    // the bundle level); backfill from the bundle header, or from the
-    // env for bundles that carry none.
-    if sf.m_UnityVersion.is_none() {
-        sf.m_UnityVersion = match bundle.header().unity_revision.clone() {
-            Some(revision) => Some(revision),
-            None => Some(env.unity_version()?.clone()),
-        };
-    }
+    // Bundle entry SerializedFiles omit unity version, but typetree parsing depends on it
+    let fallback_version = match &bundle.header().unity_revision {
+        Some(revision) => revision,
+        None => env.unity_version()?,
+    };
+    let sf = SerializedFile::from_reader_with_version(
+        &mut Cursor::new(bytes.as_slice()),
+        fallback_version,
+    )?;
     Ok(env.insert_cache(entry_path.into(), sf, Data::InMemory(bytes)))
 }

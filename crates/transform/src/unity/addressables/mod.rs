@@ -16,7 +16,6 @@ mod test;
 
 use std::collections::BTreeMap;
 use std::io::Cursor;
-use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
 use rabex_env::addressables::catalog::{
@@ -73,26 +72,47 @@ pub(crate) fn parse_catalog(bytes: &[u8]) -> Result<AddressablesCatalog> {
     AddressablesCatalog::from_reader(Cursor::new(bytes)).context("parsing addressables catalog")
 }
 
-/// Keys with their locations, sorted. Keys whose locations are all
-/// `AssetBundleProvider` are the bundles' own self-references (their
-/// key is the hash-suffixed file name).
-pub(crate) struct CatalogView {
-    pub keys: BTreeMap<String, Vec<Arc<ResourceLocation>>>,
+/// Keys with their locations (as indices into the catalog's location
+/// table), sorted. Keys whose locations are all `AssetBundleProvider`
+/// are the bundles' own self-references (their key is the hash-suffixed
+/// file name).
+pub(crate) struct CatalogView<'a> {
+    locations: &'a [ResourceLocation],
+    pub keys: BTreeMap<String, Vec<usize>>,
 }
 
-pub(crate) fn view(catalog: &AddressablesCatalog) -> CatalogView {
+impl<'a> CatalogView<'a> {
+    /// The catalog's location table, for resolving the indices kept in
+    /// keys and dependencies.
+    pub(crate) fn all_locations(&self) -> &'a [ResourceLocation] {
+        self.locations
+    }
+
+    /// The resolved locations behind a key.
+    pub(crate) fn key_locations(&self, key: &str) -> Vec<&'a ResourceLocation> {
+        self.keys
+            .get(key)
+            .map(|idxs| idxs.iter().map(|&i| &self.locations[i]).collect())
+            .unwrap_or_default()
+    }
+}
+
+pub(crate) fn view(catalog: &AddressablesCatalog) -> CatalogView<'_> {
     let keys = catalog
         .resources
         .iter()
-        .map(|(k, v)| (k.to_string(), v.clone()))
+        .map(|(k, v)| (k.as_str().to_string(), v.clone()))
         .collect();
-    CatalogView { keys }
+    CatalogView {
+        locations: &catalog.locations,
+        keys,
+    }
 }
 
 /// A location's `AssetBundleRequestOptions`, when the location is a bundle.
 pub(crate) fn bundle_of(loc: &ResourceLocation) -> Option<&AssetBundleRequestOptions> {
     if loc.provider_id.as_ref() == resource_providers::ASSET_BUNDLE {
-        loc.data.as_ref()
+        loc.abro()
     } else {
         None
     }
@@ -100,29 +120,34 @@ pub(crate) fn bundle_of(loc: &ResourceLocation) -> Option<&AssetBundleRequestOpt
 
 /// The bundle containing a (non-bundle) location: its first
 /// `AssetBundleProvider` dependency.
-pub(crate) fn containing_bundle(loc: &ResourceLocation) -> Option<&ResourceLocation> {
+pub(crate) fn containing_bundle<'a>(
+    loc: &ResourceLocation,
+    locations: &'a [ResourceLocation],
+) -> Option<&'a ResourceLocation> {
     loc.dependencies
         .iter()
+        .filter_map(|&i| locations.get(i))
         .find(|dep| dep.provider_id.as_ref() == resource_providers::ASSET_BUNDLE)
-        .map(|dep| dep.as_ref())
 }
 
 /// The location and bundle options behind a bundle self-reference key.
-pub(crate) fn self_bundle(
-    locations: &[Arc<ResourceLocation>],
-) -> Option<(&ResourceLocation, &AssetBundleRequestOptions)> {
+pub(crate) fn self_bundle<'a>(
+    locations: &[&'a ResourceLocation],
+) -> Option<(&'a ResourceLocation, &'a AssetBundleRequestOptions)> {
     locations
         .iter()
-        .find_map(|loc| bundle_of(loc).map(|abro| (loc.as_ref(), abro)))
+        .copied()
+        .find_map(|loc| bundle_of(loc).map(|abro| (loc, abro)))
 }
 
 /// Signature of what a key resolves to: provider, internal id, type,
 /// and the dependency bundles' stable names — file-name hash churn
 /// stays outside it.
-pub(crate) fn location_signature(loc: &ResourceLocation) -> String {
+pub(crate) fn location_signature(loc: &ResourceLocation, locations: &[ResourceLocation]) -> String {
     let deps = loc
         .dependencies
         .iter()
+        .filter_map(|&i| locations.get(i))
         .map(|dep| match bundle_of(dep) {
             Some(abro) => abro.bundle_name.to_string(),
             None => dep.internal_id.to_string(),
@@ -180,11 +205,16 @@ pub fn dump_key_json(bytes: &[u8], key: &str) -> Result<String> {
         .find(|(k, _)| k.as_str() == key)
         .map(|(_, v)| v)
         .with_context(|| format!("key not in catalog: {key}"))?;
+    let locations: Vec<&ResourceLocation> =
+        locations.iter().map(|&i| &catalog.locations[i]).collect();
     let mut body = serde_json::json!({
         "key": key,
-        "locations": locations.iter().map(|l| location_json(l)).collect::<Vec<_>>(),
+        "locations": locations
+            .iter()
+            .map(|l| location_json(l, &catalog.locations))
+            .collect::<Vec<_>>(),
     });
-    if let Some((_, abro)) = self_bundle(locations) {
+    if let Some((_, abro)) = self_bundle(&locations) {
         body["resident_keys"] = serde_json::json!(bundle_residents(&catalog, &abro.bundle_name));
     }
     Ok(serde_json::to_string_pretty(&body)?)
@@ -195,18 +225,18 @@ fn bundle_residents(catalog: &AddressablesCatalog, bundle_name: &str) -> Vec<Str
     catalog
         .resources
         .iter()
-        .filter(|(_, locations)| {
-            locations.iter().any(|loc| {
-                containing_bundle(loc).is_some_and(|b| {
+        .filter(|(_, indices)| {
+            indices.iter().any(|&i| {
+                containing_bundle(&catalog.locations[i], &catalog.locations).is_some_and(|b| {
                     bundle_of(b).is_some_and(|abro| abro.bundle_name.as_str() == bundle_name)
                 })
             })
         })
-        .map(|(key, _)| key.to_string())
+        .map(|(key, _)| key.as_str().to_string())
         .collect()
 }
 
-fn location_json(loc: &ResourceLocation) -> serde_json::Value {
+fn location_json(loc: &ResourceLocation, locations: &[ResourceLocation]) -> serde_json::Value {
     serde_json::json!({
         "provider": loc.provider_name(),
         "type": loc.type_.class_name(),
@@ -214,9 +244,10 @@ fn location_json(loc: &ResourceLocation) -> serde_json::Value {
         "dependencies": loc
             .dependencies
             .iter()
+            .filter_map(|&i| locations.get(i))
             .map(|d| dependency_label(d))
             .collect::<Vec<_>>(),
-        "bundle": loc.data.as_ref().map(|abro| serde_json::json!({
+        "bundle": bundle_of(loc).map(|abro| serde_json::json!({
             "name": abro.bundle_name.as_str(),
             "size": abro.bundle_size,
             "crc": abro.crc,

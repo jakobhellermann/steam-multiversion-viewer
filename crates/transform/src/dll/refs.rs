@@ -126,12 +126,10 @@ fn forwarded(idx: ExportedTypeIndex, res: &Resolution<'_>) -> Option<(String, St
 /// Bodies and signatures decode on first access, so a walk pays only for
 /// the members it visits.
 fn parse(dll_bytes: &[u8]) -> Result<Resolution<'_>, TransformError> {
-    let opts = ReadOptions {
-        lazy_method_bodies: true,
-        lazy_method_signatures: true,
-        lazy_property_signatures: true,
-        ..ReadOptions::default()
-    };
+    let opts = ReadOptions::new()
+        .with_lazy_method_bodies(true)
+        .with_lazy_method_signatures(true)
+        .with_lazy_property_signatures(true);
     Resolution::parse(dll_bytes, opts).map_err(dll_err)
 }
 
