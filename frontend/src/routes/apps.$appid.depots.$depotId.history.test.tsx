@@ -356,7 +356,7 @@ describe("depot history route", () => {
     expect(requested).toEqual(["400→300", "200→100"]);
   });
 
-  it("lets the in-flight transition finish on toggle-off and resumes on toggle-on", async () => {
+  it("cancels the in-flight transition on toggle-off and re-runs it on toggle-on", async () => {
     mockDeepHistory();
     const { requested, gates } = mockDeepSweep();
 
@@ -365,24 +365,19 @@ describe("depot history route", () => {
     fireEvent.click(screen.getByRole("checkbox"));
     await waitFor(() => expect(requested).toEqual(["400→300"]));
 
-    // Off while 400→300 is in flight: it completes in the background,
-    // but the chain stops — 200→100 never starts. The display stays
-    // on fingerprint counts while off.
+    // Off while 400→300 is in flight: its request is aborted and the
+    // half-done result discarded, so releasing the gate now changes
+    // nothing — the row stays on the fingerprint count.
     fireEvent.click(screen.getByRole("checkbox"));
     gates[0]([{ path: "a.unity3d", status: "changed" }]);
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(requested).toEqual(["400→300"]);
     expect(readRows()[0][0]).toBe("2");
 
-    // On: the completed pair is warm (its row refines instantly) and
-    // the chain resumes at the first cold pair.
+    // On: the cancelled pair is cold, so it is requested again instead of
+    // being served from a warm cache.
     fireEvent.click(screen.getByRole("checkbox"));
-    await waitFor(() => expect(readRows()[0][0]).toBe("1"));
-    await waitFor(() => expect(requested).toEqual(["400→300", "200→100"]));
-    gates[1]([]);
-    await waitFor(() =>
-      expect(readRows().map((r) => r[0])).toEqual(["1", "unchanged", "unchanged", "initial"]),
-    );
+    await waitFor(() => expect(requested).toEqual(["400→300", "400→300"]));
   });
 
   it("arms deep compare from the URL", async () => {

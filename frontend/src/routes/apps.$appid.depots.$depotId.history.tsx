@@ -71,6 +71,7 @@ function DepotHistoryPage() {
   const entries = useMemo(() => historyQuery.data ?? [], [historyQuery.data]);
 
   const navigate = useNavigate({ from: Route.fullPath });
+  const queryClient = useQueryClient();
   const deepCompare = Route.useSearch().deep ?? false;
   // Set synchronously here (the driver's queryFn starts before any
   // effect could update it) and re-synced by the effect below for
@@ -78,6 +79,8 @@ function DepotHistoryPage() {
   const deepPausedRef = useRef(!deepCompare);
   const setDeepCompare = (next: boolean) => {
     deepPausedRef.current = !next;
+    // Abort the in-flight pair so the backend drops its sweep instead of finishing it.
+    if (!next) queryClient.cancelQueries({ queryKey: ["history-deep-sweep", appid] });
     navigate({
       search: (prev) => ({ ...prev, deep: next ? true : undefined }),
       replace: true,
@@ -110,7 +113,6 @@ function DepotHistoryPage() {
     return m;
   }, [deepPairs]);
 
-  const queryClient = useQueryClient();
   // One pair at a time: each sweep downloads both sides of its
   // changed files and holds a private rabex env pair on the backend,
   // so parallel pairs would multiply memory and CDN load.
@@ -131,7 +133,13 @@ function DepotHistoryPage() {
           });
         } catch {
           // One failed pair doesn't stop the chain; its row flags the error.
-          if (signal.aborted) return;
+          if (signal.aborted) {
+            // Drop the aborted pair so it doesn't linger as an error; it reruns on resume.
+            queryClient.removeQueries({
+              queryKey: manifestDiffDeepKey(appid, pair.base, pair.target),
+            });
+            return;
+          }
         }
       }
     },
