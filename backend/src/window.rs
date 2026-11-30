@@ -5,7 +5,7 @@ use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy};
 use tao::window::{Window, WindowBuilder};
-use wry::{NewWindowResponse, WebViewBuilder};
+use wry::{NewWindowResponse, PageLoadEvent, WebViewBuilder};
 
 use crate::state::AppState;
 
@@ -15,6 +15,8 @@ use crate::config::VibrancyEffect;
 const TITLE: &str = "Steam Multiversion Viewer";
 
 enum UserEvent {
+    /// The page finished its first load
+    Ready,
     #[cfg(target_os = "macos")]
     Menu(muda::MenuEvent),
     #[cfg(target_os = "macos")]
@@ -68,6 +70,8 @@ const fn opaque_hex(hex: &str) -> wry::RGBA {
 fn build_window(event_loop: &EventLoop<UserEvent>, transparent: bool) -> Window {
     let builder = WindowBuilder::new()
         .with_title(TITLE)
+        // Shown once the page has loaded (UserEvent::Ready) so no white frame flashes first.
+        .with_visible(false)
         .with_inner_size(LogicalSize::new(1280.0, 850.0));
     // Only transparent when an effect is on — it can't be toggled after creation.
     #[cfg(target_os = "windows")]
@@ -101,6 +105,14 @@ fn build_webview(
         .with_new_window_req_handler(|uri, _| {
             open_external(&uri);
             NewWindowResponse::Deny
+        })
+        .with_on_page_load_handler({
+            let proxy = proxy.clone();
+            move |event, _url| {
+                if matches!(event, PageLoadEvent::Finished) {
+                    let _ = proxy.send_event(UserEvent::Ready);
+                }
+            }
         });
 
     #[cfg(target_os = "windows")]
@@ -236,6 +248,15 @@ pub fn run(url: &str, state: AppState, handle: tokio::runtime::Handle) -> ! {
     #[cfg(target_os = "macos")]
     macos::spawn_library_fetch(state, event_loop.create_proxy(), &handle);
 
+    // Fallback: reveal the window even if the page never loads, so a failure can't leave it hidden.
+    {
+        let proxy = event_loop.create_proxy();
+        handle.spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            let _ = proxy.send_event(UserEvent::Ready);
+        });
+    }
+
     // `run` diverges, so the window, webview and menu are never dropped.
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -245,6 +266,8 @@ pub fn run(url: &str, state: AppState, handle: tokio::runtime::Handle) -> ! {
                 event: WindowEvent::CloseRequested,
                 ..
             } => *control_flow = ControlFlow::Exit,
+
+            Event::UserEvent(UserEvent::Ready) => window.set_visible(true),
 
             #[cfg(target_os = "macos")]
             Event::UserEvent(UserEvent::Menu(menu_event)) => {
