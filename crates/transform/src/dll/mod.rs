@@ -21,8 +21,9 @@
 
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
+use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use camino::{Utf8Path, Utf8PathBuf};
 
@@ -38,9 +39,36 @@ pub mod tree;
 #[cfg(test)]
 mod test;
 
-/// Where to find ilspycmd. Plain PATH lookup for now; revisit when
-/// we ship installers.
 const ILSPYCMD: &str = "ilspycmd";
+
+static BUNDLED_ILSPYCMD: OnceLock<PathBuf> = OnceLock::new();
+
+/// Runs ilspycmd from `path` instead of looking it up on PATH.
+pub fn use_bundled_ilspycmd(path: PathBuf) {
+    BUNDLED_ILSPYCMD
+        .set(path)
+        .expect("bundled ilspycmd path is set once at startup");
+}
+
+fn ilspycmd_command() -> tokio::process::Command {
+    match BUNDLED_ILSPYCMD.get() {
+        Some(path) => tool_command(path),
+        None => tool_command(ILSPYCMD),
+    }
+}
+
+fn ilspycmd_spawn_error(e: std::io::Error) -> TransformError {
+    match BUNDLED_ILSPYCMD.get() {
+        Some(path) => TransformError::Io(std::io::Error::new(
+            e.kind(),
+            format!("running {}: {e}", path.display()),
+        )),
+        None if e.kind() == std::io::ErrorKind::NotFound => {
+            TransformError::ToolNotFound { cmd: ILSPYCMD }
+        }
+        None => TransformError::Io(e),
+    }
+}
 
 /// Short sha prefix
 fn sha_short(sha: &[u8; 20]) -> String {
@@ -359,7 +387,7 @@ async fn run_warmer(
 ) -> Result<usize, TransformError> {
     let tmp_dll = tempfile_for(dll_bytes)?;
     let outdir = warmer_outdir()?;
-    let mut cmd = tool_command(ILSPYCMD);
+    let mut cmd = ilspycmd_command();
     cmd.arg("-p").arg("--nested-directories");
     if let Some(dir) = refs {
         cmd.arg("-r").arg(dir.as_std_path());
@@ -372,13 +400,7 @@ async fn run_warmer(
         .stderr(Stdio::piped())
         .status()
         .await
-        .map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                TransformError::ToolNotFound { cmd: ILSPYCMD }
-            } else {
-                TransformError::Io(e)
-            }
-        })?;
+        .map_err(ilspycmd_spawn_error)?;
     if !status.success() {
         return Err(TransformError::ToolFailed {
             cmd: ILSPYCMD,
@@ -485,19 +507,13 @@ fn warmer_outdir() -> Result<WarmerOutdir, std::io::Error> {
 }
 
 async fn spawn_ilspy(tmp: &TempInput, args: &[&str]) -> Result<String, TransformError> {
-    let child = tool_command(ILSPYCMD)
+    let child = ilspycmd_command()
         .args(args)
         .arg(tmp.path())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                TransformError::ToolNotFound { cmd: ILSPYCMD }
-            } else {
-                TransformError::Io(e)
-            }
-        })?;
+        .map_err(ilspycmd_spawn_error)?;
     let output = child.wait_with_output().await?;
     if !output.status.success() {
         return Err(TransformError::ToolFailed {

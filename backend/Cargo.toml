@@ -109,6 +109,19 @@ before-packaging-command = "cargo build --release --features windowed"
 # see https://github.com/tauri-apps/tauri/pull/2940
 excluded-libraries = ["libwebkit2gtk-4.1.so*", "libjavascriptcoregtk-4.1.so*"]
 
+# sidecar/ is filled by scripts/fetch-ilspycmd.sh
+[package.metadata.packager.appimage.files]
+"sidecar/ilspycmd" = "usr/lib/steam-multiversion-viewer/ilspycmd"
+"packaging/ilspycmd-THIRD-PARTY-NOTICES.txt" = "usr/lib/steam-multiversion-viewer/ilspycmd-THIRD-PARTY-NOTICES.txt"
+
+[package.metadata.packager.deb.files]
+"sidecar/ilspycmd" = "usr/lib/steam-multiversion-viewer/ilspycmd"
+"packaging/ilspycmd-THIRD-PARTY-NOTICES.txt" = "usr/lib/steam-multiversion-viewer/ilspycmd-THIRD-PARTY-NOTICES.txt"
+
+[package.metadata.packager.wix]
+fragment-paths = ["packaging/ilspycmd.wxs"]
+component-group-refs = ["Ilspycmd"]
+
 [package.metadata.packager.deb]
 # computed via dpkg-shlibdeps
 depends = [

@@ -46,6 +46,24 @@ struct Args {
     window: bool,
 }
 
+/// Path of the ilspycmd installed by our Windows or Linux package, if present.
+fn bundled_ilspycmd() -> Result<Option<PathBuf>, std::io::Error> {
+    let exe = std::env::current_exe()?;
+    let Some(dir) = exe.parent() else {
+        return Ok(None);
+    };
+    let path = if cfg!(windows) {
+        dir.join("ilspycmd.exe")
+    } else if cfg!(target_os = "linux") {
+        dir.join("../lib")
+            .join(env!("CARGO_BIN_NAME"))
+            .join("ilspycmd")
+    } else {
+        return Ok(None);
+    };
+    Ok(path.is_file().then_some(path))
+}
+
 async fn scalar_html() -> Html<&'static str> {
     Html(include_str!("../static/scalar.html"))
 }
@@ -54,6 +72,14 @@ fn main() -> Result<()> {
     let args = Args::parse();
     let log_path = setup_logging()?;
     tracing::info!(log_file = %log_path.display(), "Starting...");
+
+    match bundled_ilspycmd()? {
+        Some(path) => {
+            tracing::info!(path = %path.display(), "using bundled ilspycmd");
+            transform::dll::use_bundled_ilspycmd(path);
+        }
+        None => tracing::info!("no bundled ilspycmd, looking it up on PATH"),
+    }
 
     let runtime = tokio::runtime::Runtime::new()?;
     let (addr, server, state) = runtime.block_on(start_server())?;

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <ComponentGroup Id="Ilspycmd" Directory="INSTALLDIR">
+      <Component Id="IlspycmdExe" Guid="*">
+        <File Id="IlspycmdExe" Source="$(sys.SOURCEFILEDIR)..\sidecar\ilspycmd.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="IlspycmdNotices" Guid="*">
+        <File Id="IlspycmdNotices" Source="$(sys.SOURCEFILEDIR)ilspycmd-THIRD-PARTY-NOTICES.txt" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

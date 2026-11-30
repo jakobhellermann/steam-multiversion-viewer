@@ -10,9 +10,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, name: linux-x64, formats: "appimage,deb" }
+          - { os: ubuntu-latest, name: linux-x64, formats: "appimage,deb", ilspycmd: linux-x64 }
+          # no prebuilt Native AOT ilspycmd for macOS
           - { os: macos-latest, name: macos-arm64, formats: dmg }
-          - { os: windows-latest, name: windows-x64, formats: wix }
+          - { os: windows-latest, name: windows-x64, formats: wix, ilspycmd: win-x64 }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -39,6 +40,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libfuse2 file
       - run: cargo install cargo-packager --locked
+      - if: matrix.ilspycmd
+        run: bash scripts/fetch-ilspycmd.sh ${{ matrix.ilspycmd }}
 
       # Formats come from [package.metadata.packager]: wix/MSI on Windows,
       # .app + .dmg on macOS, AppImage on Linux. Its before-packaging-command
