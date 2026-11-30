@@ -28,6 +28,7 @@
 //!   hash the dll structured-view jumps to)
 //! - `color` — `__MARK__color␞#rrggbbaa` (rgba color)
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
@@ -81,6 +82,28 @@ pub fn pptr_marker(ref_: &str, target: &str, type_id: &str, file: &str) -> Strin
         "{MARK_PREFIX}{MARK_TYPE_PPTR}{MARK_SEP}{ref_}{MARK_SEP}{target}{MARK_SEP}{type_id}{MARK_SEP}{file}",
     );
     out
+}
+
+/// `text` with every pptr marker's `ref` blanked, so two dumps compare equal when their
+/// pptrs differ only in path id; the label, type and file still tell the targets apart.
+pub fn without_pptr_refs(text: &str) -> Cow<'_, str> {
+    let prefix = format!("{MARK_PREFIX}{MARK_TYPE_PPTR}{MARK_SEP}");
+    if !text.contains(&prefix) {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(&prefix) {
+        let after_prefix = start + prefix.len();
+        out.push_str(&rest[..after_prefix]);
+        rest = &rest[after_prefix..];
+        let ref_len = rest
+            .find(MARK_SEP)
+            .expect("a pptr marker has fields after its ref");
+        rest = &rest[ref_len..];
+    }
+    out.push_str(rest);
+    Cow::Owned(out)
 }
 
 /// Build a `classref` marker — a managed class reference rendered as a
@@ -190,6 +213,26 @@ mod tests {
                 "{MARK_PREFIX}pptr{MARK_SEP}obj:5{MARK_SEP}Player/Camera{MARK_SEP}Camera{MARK_SEP}depot.dll",
             )
         );
+    }
+
+    #[test]
+    fn without_pptr_refs_blanks_only_the_ref() {
+        let text = format!(
+            "{{\"a\": \"{}\",\n\"b\": \"{}\", \"c\": \"{}\"}}\n",
+            pptr_marker("obj:5", "Player", "Transform", ""),
+            pptr_marker("archive:X/obj:-7", "Hand", "SpriteRenderer", "a/b.bundle"),
+            classref_marker("type:Foo", "Foo", "Managed/A.dll"),
+        );
+        assert_eq!(
+            without_pptr_refs(&text),
+            format!(
+                "{{\"a\": \"{}\",\n\"b\": \"{}\", \"c\": \"{}\"}}\n",
+                pptr_marker("", "Player", "Transform", ""),
+                pptr_marker("", "Hand", "SpriteRenderer", "a/b.bundle"),
+                classref_marker("type:Foo", "Foo", "Managed/A.dll"),
+            )
+        );
+        assert!(matches!(without_pptr_refs("{}\n"), Cow::Borrowed("{}\n")));
     }
 
     #[test]

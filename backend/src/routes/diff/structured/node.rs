@@ -9,7 +9,7 @@ use axum::response::{IntoResponse as _, Response};
 use bytes::Bytes;
 use camino::Utf8Path;
 use serde::Deserialize;
-use transform::diff::LineIndex;
+use transform::diff::{DiffInput, LineIndex, unified_diff_keyed};
 use transform::structured::{DiffSide, NodeContent};
 
 use crate::http::ApiError;
@@ -382,7 +382,7 @@ async fn bundle_node_body(
                                 pid,
                                 opts,
                             )?;
-                        Ok(Dumped::plain(mime, text))
+                        Ok(Dumped::unity(mime, text))
                     },
                 )
             };
@@ -500,7 +500,7 @@ async fn unity_serialized_node_body(
                             transform::unity::serializedfile::dump_value::dump_object_json(
                                 &unity.env, &data_dir, &path, pid, opts,
                             )?;
-                        Ok(Dumped::plain(mime, text))
+                        Ok(Dumped::unity(mime, text))
                     })
             };
         (
@@ -570,6 +570,7 @@ async fn dll_side_dump(
         mime: MIME_CSHARP,
         text,
         links,
+        diff_key: None,
     })
 }
 
@@ -579,6 +580,8 @@ struct Dumped {
     text: String,
     /// Byte ranges of `text`.
     links: Vec<ByteLink>,
+    /// What `text`'s lines are compared by in a diff, when not by themselves.
+    diff_key: Option<String>,
 }
 
 impl Dumped {
@@ -588,6 +591,28 @@ impl Dumped {
             mime,
             text,
             links: Vec::new(),
+            diff_key: None,
+        }
+    }
+
+    /// A unity object dump, whose pptrs compare by their targets rather than their path ids.
+    #[cfg(feature = "unity")]
+    fn unity(mime: &'static str, text: String) -> Self {
+        use std::borrow::Cow;
+        let diff_key = match transform::unity::serializedfile::markers::without_pptr_refs(&text) {
+            Cow::Borrowed(_) => None,
+            Cow::Owned(key) => Some(key),
+        };
+        Dumped {
+            diff_key,
+            ..Dumped::plain(mime, text)
+        }
+    }
+
+    fn diff_input(&self) -> DiffInput<'_> {
+        DiffInput {
+            text: &self.text,
+            key: self.diff_key.as_deref().unwrap_or(&self.text),
         }
     }
 }
@@ -616,7 +641,7 @@ fn node_body(
     };
     let (mime, text, links) = match (base, target) {
         (Some(b), Some(t)) => {
-            let diff = transform::diff::unified_diff(&b.text, &t.text, base_label, target_label);
+            let diff = unified_diff_keyed(b.diff_input(), t.diff_input(), base_label, target_label);
             let mut links = Vec::new();
             for (side, dumped) in [(DiffSide::Base, b), (DiffSide::Target, t)] {
                 let lines = LineIndex::new(&dumped.text);
@@ -786,17 +811,37 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "unity")]
+    #[test]
+    fn node_body_ignores_pptr_renumbers() {
+        use transform::unity::serializedfile::markers::pptr_marker;
+        let dump = |pid: i64, name: &str| {
+            let target = pptr_marker(&format!("obj:{pid}"), "Moss", "Transform", "");
+            Dumped::unity("application/json", format!("\"{target}\"\n\"{name}\"\n"))
+        };
+        let content = node_body(Some(dump(1, "new")), Some(dump(7, "old")), "b", "t").unwrap();
+        assert_eq!(
+            content.text,
+            format!(
+                "--- t\n+++ b\n@@ -1,2 +1,2 @@\n \"{}\"\n-\"old\"\n+\"new\"\n",
+                pptr_marker("obj:1", "Moss", "Transform", ""),
+            )
+        );
+    }
+
     #[test]
     fn node_body_moves_each_sides_links_onto_its_diff_lines() {
         let base = Dumped {
             mime: MIME_CSHARP,
             text: "Foo x;\nBaz y;\n".to_string(),
             links: vec![link(0..3, "type:Foo"), link(7..10, "type:Baz")],
+            diff_key: None,
         };
         let target = Dumped {
             mime: MIME_CSHARP,
             text: "Foo x;\nBar y;\n".to_string(),
             links: vec![link(0..3, "type:Foo"), link(7..10, "type:Bar")],
+            diff_key: None,
         };
         let content = node_body(Some(base), Some(target), "b", "t").unwrap();
         assert_eq!(
@@ -824,6 +869,7 @@ mod tests {
             mime: MIME_CSHARP,
             text: "Bar y;\n".to_string(),
             links: vec![link(0..3, "type:Bar")],
+            diff_key: None,
         };
         let content = node_body(None, Some(target), "b", "t").unwrap();
         let sides: Vec<_> = content.links.iter().map(|l| l.side).collect();
