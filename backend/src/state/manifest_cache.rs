@@ -22,6 +22,7 @@ use {
     rabex_env::resolver::EnvResolver,
     rabex_env_steam_depot_vfs::SteamDepotGameFiles,
     transform::unity::game_specific::playmaker::GameContext,
+    transform::unity::serializedfile::dump_value::DumpOptions,
 };
 
 const CAP: usize = 2;
@@ -73,6 +74,13 @@ impl UnityScratch {
             .to_str() // TODO: keep as Path throughout
             .expect("data_dir is not valid UTF-8")
             .to_owned()
+    }
+
+    pub fn dump_options(&self) -> DumpOptions<'_> {
+        DumpOptions {
+            spp_key: self.secure_player_prefs_key(),
+            playmaker_game: Some(self),
+        }
     }
 
     /// Lazy-extract the SecurePlayerPrefs AES key from this manifest's

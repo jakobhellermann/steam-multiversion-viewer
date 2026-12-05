@@ -369,10 +369,7 @@ async fn bundle_node_body(
                             .unity_already_initialized()
                             .expect("unity scratch was initialised on the async side");
                         let env = &unity.env;
-                        let opts = transform::unity::serializedfile::dump_value::DumpOptions {
-                            spp_key: unity.secure_player_prefs_key(),
-                            playmaker_game: Some(unity),
-                        };
+                        let opts = unity.dump_options();
                         let (mime, text) =
                             transform::unity::serializedfile::dump_value::dump_bundle_object_json(
                                 env,
@@ -492,10 +489,7 @@ async fn unity_serialized_node_body(
                         let unity = scratch
                             .unity_already_initialized()
                             .expect("unity scratch was initialised on the async side");
-                        let opts = transform::unity::serializedfile::dump_value::DumpOptions {
-                            spp_key: unity.secure_player_prefs_key(),
-                            playmaker_game: Some(unity),
-                        };
+                        let opts = unity.dump_options();
                         let (mime, text) =
                             transform::unity::serializedfile::dump_value::dump_object_json(
                                 &unity.env, &data_dir, &path, pid, opts,
