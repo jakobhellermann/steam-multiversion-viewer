@@ -44,6 +44,8 @@ struct Args {
     /// Open the frontend in a native webview window
     #[arg(long, conflicts_with = "open", default_value_t = cfg!(feature = "windowed"))]
     window: bool,
+    #[arg(long, default_value_t = 6556)]
+    port: u16,
 }
 
 /// Path of the ilspycmd installed by our Windows or Linux package, if present.
@@ -82,7 +84,7 @@ fn main() -> Result<()> {
     }
 
     let runtime = tokio::runtime::Runtime::new()?;
-    let (addr, server, state) = runtime.block_on(start_server())?;
+    let (addr, server, state) = runtime.block_on(start_server(args.port))?;
 
     runtime.spawn(unmount_on_signal(state.clone()));
 
@@ -150,7 +152,7 @@ async fn unmount_on_signal(state: AppState) {
     std::process::exit(0);
 }
 
-async fn start_server() -> Result<(SocketAddr, JoinHandle<Result<()>>, AppState)> {
+async fn start_server(port: u16) -> Result<(SocketAddr, JoinHandle<Result<()>>, AppState)> {
     let state = AppState::init().await?;
 
     // Resume the session saved by the last successful login in the
@@ -206,7 +208,7 @@ async fn start_server() -> Result<(SocketAddr, JoinHandle<Result<()>>, AppState)
         .layer(middleware::from_fn(http_log))
         .with_state(state.clone());
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:6556").await?;
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     let addr = listener.local_addr()?;
     tracing::info!("listening on http://{}", addr);
 
