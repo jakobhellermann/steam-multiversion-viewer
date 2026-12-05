@@ -716,64 +716,38 @@ pub(crate) fn loose_fsm_monobehaviour(fsm_name: &str) -> Vec<u8> {
 }
 
 /// A file with one loose `MonoBehaviour` whose `m_Script` points at
-/// `target_pid` in the external file `ext_path`. Not attached to a
-/// GameObject, so it lands in the loose section.
+/// `target_pid` in the external file `ext_path`, without an embedded type tree.
 pub(crate) fn loose_monobehaviour_referencing_external(
     ext_path: &str,
     target_pid: PathId,
 ) -> Vec<u8> {
-    let unity_version: UnityVersion = TEST_UNITY_VERSION.parse().unwrap();
-    let tpk = TypeTreeCache::new(TpkTypeTreeBlob::embedded());
-    let common = build_common_offset_map(&tpk.inner, &unity_version);
-    let mut sfb = SerializedFileBuilder::new(&unity_version, &tpk, &common, true);
-    let ext_fid = sfb.get_or_insert_external(ext_path);
-    // The builder won't auto-create a MonoBehaviour type — register one
-    // explicitly (no script-type index needed for this fixture).
-    let mb_tt = sfb
-        .typetree_provider
-        .get_typetree_node(ClassId::MonoBehaviour, &unity_version)
-        .expect("embedded TPK has MonoBehaviour");
-    let mb_type_id = sfb.add_type_uncached(SerializedType::simple(
-        ClassId::MonoBehaviour,
-        Some(mb_tt.into_owned()),
-    ));
-    let mb = MonoBehaviour {
-        m_GameObject: TypedPPtr::null(),
-        m_Enabled: 1,
-        m_Script: TypedPPtr::new(ext_fid, target_pid),
-        m_Name: String::new(),
-    };
-    sfb.add_object_with(&mb, 1, ClassId::MonoBehaviour, mb_type_id)
-        .unwrap();
-    sfb.write_vec().unwrap()
+    loose_monobehaviour(ext_path, target_pid, false)
 }
 
-/// Like [`loose_monobehaviour_referencing_external`], but the MB type's
-/// embedded typetree is script-specific: its root `m_Type` is the
-/// script class name rather than the generic `"MonoBehaviour"`. That's
-/// the signal `mb_fields_complete` (in `diff.rs`) keys on to decide a
-/// MonoBehaviour reads back completely, so a renumber-only diff between
-/// two of these is allowed to collapse to "unchanged".
+/// Like [`loose_monobehaviour_referencing_external`], with an embedded type tree.
 pub(crate) fn loose_monobehaviour_with_script_typetree(
     ext_path: &str,
     target_pid: PathId,
 ) -> Vec<u8> {
+    loose_monobehaviour(ext_path, target_pid, true)
+}
+
+fn loose_monobehaviour(ext_path: &str, target_pid: PathId, embed_typetree: bool) -> Vec<u8> {
     let unity_version: UnityVersion = TEST_UNITY_VERSION.parse().unwrap();
     let tpk = TypeTreeCache::new(TpkTypeTreeBlob::embedded());
     let common = build_common_offset_map(&tpk.inner, &unity_version);
-    let mut sfb = SerializedFileBuilder::new(&unity_version, &tpk, &common, true);
+    let mut sfb = SerializedFileBuilder::new(&unity_version, &tpk, &common, embed_typetree);
     let ext_fid = sfb.get_or_insert_external(ext_path);
-    // Same shape as the base MonoBehaviour TT, but stamp the root type
-    // with the script class so it looks like a generated, script-aware
-    // tree to consumers checking `m_Type`.
-    let mut mb_tt = sfb
-        .typetree_provider
-        .get_typetree_node(ClassId::MonoBehaviour, &unity_version)
-        .expect("embedded TPK has MonoBehaviour")
-        .into_owned();
-    mb_tt.m_Type = "CustomBehaviour".to_owned();
-    let mb_type_id =
-        sfb.add_type_uncached(SerializedType::simple(ClassId::MonoBehaviour, Some(mb_tt)));
+
+    // Embedded MonoBehaviour trees keep the root type `MonoBehaviour`, like Unity writes them.
+    let mb_tt = embed_typetree.then(|| {
+        sfb.typetree_provider
+            .get_typetree_node(ClassId::MonoBehaviour, &unity_version)
+            .expect("embedded TPK has MonoBehaviour")
+            .into_owned()
+    });
+    let mb_type_id = sfb.add_type_uncached(SerializedType::simple(ClassId::MonoBehaviour, mb_tt));
+
     let mb = MonoBehaviour {
         m_GameObject: TypedPPtr::null(),
         m_Enabled: 1,

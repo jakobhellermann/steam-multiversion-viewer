@@ -360,10 +360,8 @@ fn diff_external_pptr_to_differently_named_target_is_changed() {
 
 #[test]
 fn diff_monobehaviour_renumber_stays_changed() {
-    // A MonoBehaviour whose only byte difference is an external m_Script
-    // renumber to the same-named script. The resolved-identity compare
-    // *would* collapse it — but MBs often lack a complete (script-
-    // specific) type tree, so we exclude them: byte-diff stays changed.
+    // Only an external m_Script renumber differs. Without an embedded type tree or the script's
+    // assembly the fields can't be read, so the byte diff stays changed.
     let ext = "extern.assets";
     let (status, changed) = with_diff_handles(
         &[
@@ -388,11 +386,8 @@ fn diff_monobehaviour_renumber_stays_changed() {
 
 #[test]
 fn diff_monobehaviour_renumber_with_script_typetree_is_unchanged() {
-    // Same renumber-only diff as `diff_monobehaviour_renumber_stays_changed`,
-    // but the MonoBehaviour carries a script-specific type tree (root
-    // `m_Type` is the script class, not `"MonoBehaviour"`). Now `read()`
-    // yields the full fields, the resolved-identity compare is trusted,
-    // and the pure external-script renumber collapses to unchanged.
+    // Same renumber as `diff_monobehaviour_renumber_stays_changed`, but with an embedded type
+    // tree: the fields read back and the renumber collapses.
     let ext = "extern.assets";
     let (status, changed) = with_diff_handles(
         &[
