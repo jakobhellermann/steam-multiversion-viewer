@@ -6,6 +6,7 @@
 
 pub mod diff;
 pub mod dump_value;
+mod field_enums;
 pub mod format;
 pub mod markers;
 pub mod shader;

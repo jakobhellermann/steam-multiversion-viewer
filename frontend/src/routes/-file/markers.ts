@@ -26,6 +26,8 @@
 //   reuses the pptr renderer's file→`?path=` / ref→`#hash` plumbing but
 //   carries no pptr `(type)` suffix.
 // - `color` — `__MARK__color␞#rrggbbaa` (rgba color).
+// - `enum` — `__MARK__enum␞<label>␞<value>␞<ref>␞<file>` (enum field,
+//   `<label>` empty without a matching literal).
 
 import type { TextLink } from "../../data/api";
 import { type CodeLink, escHTML } from "../../lib/syntax";
@@ -92,6 +94,7 @@ export function makeDiffPostProcess(
 type Renderers = {
   pptr: (payload: string) => string;
   classref: (payload: string) => string;
+  enum: (payload: string) => string;
 };
 
 function makeRenderers(
@@ -104,6 +107,7 @@ function makeRenderers(
   return {
     pptr: makePptrRenderer(locator, isLocalRefInTree, side),
     classref: makeClassrefRenderer(locator),
+    enum: makeEnumRenderer(locator),
   };
 }
 
@@ -126,6 +130,8 @@ function applyMarkers(html: string, renderers: Renderers): string {
         return renderers.pptr(payload);
       case "classref":
         return renderers.classref(payload);
+      case "enum":
+        return renderers.enum(payload);
       case "color":
         return renderColor(payload);
       case "shape":
@@ -206,6 +212,21 @@ function makeClassrefRenderer(locator: FileLocator): (payload: string) => string
     }
     const href = `${escHTML(fileHref(file))}#${escHTML(ref)}`;
     return `<a href="${href}" data-pptr-ref="${escHTML(ref)}" data-pptr-file="1" class="cursor-pointer text-sky-400 underline decoration-sky-700 hover:decoration-sky-400 hover:text-sky-200">${label}</a>`;
+  };
+}
+
+/// Literal links to the enum type, value in grey. Without a literal: the value in amber.
+function makeEnumRenderer(locator: FileLocator): (payload: string) => string {
+  const fileHref = makeFileHref(locator);
+  return (payload: string): string => {
+    const [label = "", value = "", ref = "", file = ""] = payload.split(MARK_SEP);
+    const typeName = escHTML(ref.replace(/^type:/, ""));
+    const href = `${escHTML(fileHref(file))}#${escHTML(ref)}`;
+    const linkAttrs = `href="${href}" title="${typeName}" data-pptr-ref="${escHTML(ref)}" data-pptr-file="1"`;
+    if (!label) {
+      return `<a ${linkAttrs} class="cursor-pointer text-amber-400 underline decoration-amber-700 hover:decoration-amber-400">${escHTML(value)}</a>`;
+    }
+    return `<a ${linkAttrs} class="cursor-pointer text-sky-400 underline decoration-sky-700 hover:decoration-sky-400 hover:text-sky-200">${escHTML(label)}</a> <span class="text-slate-500">(${escHTML(value)})</span>`;
   };
 }
 

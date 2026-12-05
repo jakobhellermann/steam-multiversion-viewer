@@ -60,6 +60,7 @@ pub struct UnityScratch {
     /// `Managed/`. The failure is cached too, so a manifest we can't read
     /// them from doesn't reparse the assemblies per request.
     playmaker_game: OnceLock<Result<GameContext, String>>,
+    managed_assemblies: OnceLock<bool>,
 }
 
 #[cfg(feature = "unity")]
@@ -76,11 +77,26 @@ impl UnityScratch {
             .to_owned()
     }
 
-    pub fn dump_options(&self) -> DumpOptions<'_> {
-        DumpOptions {
+    pub fn dump_options(&self) -> Result<DumpOptions<'_>, std::io::Error> {
+        Ok(DumpOptions {
             spp_key: self.secure_player_prefs_key(),
             playmaker_game: Some(self),
+            field_enums: self.has_managed_assemblies()?,
+        })
+    }
+
+    /// False for IL2CPP builds.
+    fn has_managed_assemblies(&self) -> Result<bool, std::io::Error> {
+        if let Some(&managed) = self.managed_assemblies.get() {
+            return Ok(managed);
         }
+
+        let managed = !self
+            .env
+            .game_files
+            .list_under(std::path::Path::new("Managed"))?
+            .is_empty();
+        Ok(*self.managed_assemblies.get_or_init(|| managed))
     }
 
     /// Lazy-extract the SecurePlayerPrefs AES key from this manifest's
@@ -132,6 +148,7 @@ impl ManifestScratch {
                         env: Arc::new(Environment::new(gf, tpk)),
                         spp_key: OnceLock::new(),
                         playmaker_game: OnceLock::new(),
+                        managed_assemblies: OnceLock::new(),
                     }
                 })
             })

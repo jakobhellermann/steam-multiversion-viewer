@@ -27,6 +27,8 @@
 //!   the decompiled `Managed/<Assembly>.dll`; `<ref>` is a `type:<FQN>`
 //!   hash the dll structured-view jumps to)
 //! - `color` — `__MARK__color␞#rrggbbaa` (rgba color)
+//! - `enum` — `__MARK__enum␞<label>␞<value>␞<ref>␞<file>` (enum field,
+//!   `<label>` empty without a matching literal)
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -48,6 +50,7 @@ pub const MARK_TYPE_PPTR: &str = "pptr";
 pub const MARK_TYPE_CLASSREF: &str = "classref";
 pub const MARK_TYPE_COLOR: &str = "color";
 pub const MARK_TYPE_SHAPE: &str = "shape";
+pub const MARK_TYPE_ENUM: &str = "enum";
 
 /// Build a `shape` marker for a 2D outline (a list of polygons, each a
 /// list of points). Payload: polygons `|`-joined, points `;`-joined,
@@ -120,6 +123,13 @@ pub fn classref_marker(ref_: &str, name: &str, file: &str) -> String {
         "{MARK_PREFIX}{MARK_TYPE_CLASSREF}{MARK_SEP}{ref_}{MARK_SEP}{name}{MARK_SEP}{file}",
     );
     out
+}
+
+pub fn enum_marker(label: &str, value: i64, ref_: &str, file: &str) -> String {
+    let file = marker_file_path(file);
+    format!(
+        "{MARK_PREFIX}{MARK_TYPE_ENUM}{MARK_SEP}{label}{MARK_SEP}{value}{MARK_SEP}{ref_}{MARK_SEP}{file}"
+    )
 }
 
 /// Normalize a depot path for the marker wire format: payloads live

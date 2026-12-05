@@ -310,7 +310,7 @@ pub async fn manifest_file_structured_node(
                         blob_index,
                     ),
                     None => {
-                        let opts = unity.dump_options();
+                        let opts = unity.dump_options()?;
                         dump_value::dump_bundle_object_json(
                             &unity.env,
                             data_dir,
@@ -367,7 +367,7 @@ pub async fn manifest_file_structured_node(
                         &unity.env, data_dir, &path, path_id, platform, blob_index,
                     ),
                     None => {
-                        let opts = unity.dump_options();
+                        let opts = unity.dump_options()?;
                         dump_value::dump_object_json(&unity.env, data_dir, &path, path_id, opts)
                     }
                 }

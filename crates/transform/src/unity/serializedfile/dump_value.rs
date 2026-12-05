@@ -51,6 +51,8 @@ pub struct DumpOptions<'a> {
     /// Resolves the enum and layer names a `PlayMakerFSM` carries as
     /// bare integers. `None` leaves them numeric.
     pub playmaker_game: Option<&'a dyn playmaker::GameContextSource>,
+    /// Name MonoBehaviour enum fields. Needs `Managed/`, which IL2CPP builds lack.
+    pub field_enums: bool,
 }
 
 /// MIME type for a JSON object dump — the regular fall-through return
@@ -147,6 +149,9 @@ pub(crate) fn dump_object_json_from_handle<R: EnvResolver, P: TypeTreeProvider>(
     }
     if let Some(dumped) = game_specific::try_dump(file, class_id, path_id, opts)? {
         return Ok(dumped);
+    }
+    if opts.field_enums && class_id == ClassId::MonoBehaviour {
+        super::field_enums::annotate(file, data_dir, path_id, &mut value)?;
     }
     simplify_for_dump(file, data_dir, local_ref_prefix, &mut value);
     if class_id == ClassId::MonoScript {
@@ -265,6 +270,9 @@ pub fn dump_bundle_object_json<R: EnvResolver, P: TypeTreeProvider>(
     }
     let archive_prefix = format!("archive:{archive_entry}/");
     let mut value = value;
+    if opts.field_enums && class_id == ClassId::MonoBehaviour {
+        super::field_enums::annotate(&file, data_dir, path_id, &mut value)?;
+    }
     if class_id == ClassId::Shader
         && let Some(json) = dump_shader(&file, data_dir, &archive_prefix, &mut value)
     {

@@ -118,6 +118,27 @@ describe("makePostProcess classref", () => {
   });
 });
 
+describe("makePostProcess enum", () => {
+  const DLL = "hollow_knight_Data/Managed/Assembly-CSharp.dll";
+  const enumMarker = (label: string, value: number) =>
+    `"__MARK__enum${SEP}${label}${SEP}${value}${SEP}type:GlobalEnums.MapZone${SEP}${DLL}"`;
+  const attrs = `href="/apps/367520/depots/367523/manifests/${BASE_MANIFEST}/file?path=${encodeURIComponent(DLL)}#type:GlobalEnums.MapZone" title="GlobalEnums.MapZone" data-pptr-ref="type:GlobalEnums.MapZone" data-pptr-file="1"`;
+
+  test("literal links to the enum type, value follows", () => {
+    const out = makePostProcess(base, () => true)(`  "zone": ${enumMarker("CLIFFS", 2)},`);
+    expect(out).toBe(
+      `  "zone": <a ${attrs} class="cursor-pointer text-sky-400 underline decoration-sky-700 hover:decoration-sky-400 hover:text-sky-200">CLIFFS</a> <span class="text-slate-500">(2)</span>,`,
+    );
+  });
+
+  test("value without a literal renders as the bare number", () => {
+    const out = makePostProcess(base, () => true)(`  "zone": ${enumMarker("", 99)},`);
+    expect(out).toBe(
+      `  "zone": <a ${attrs} class="cursor-pointer text-amber-400 underline decoration-amber-700 hover:decoration-amber-400">99</a>,`,
+    );
+  });
+});
+
 describe("makePostProcess shape", () => {
   test("renders one polygon per shape with a count tooltip", () => {
     const html = `  "m_PhysicsShape": "__MARK__shape${SEP}0,0;1,0;0,1|2,2;3,3",`;
