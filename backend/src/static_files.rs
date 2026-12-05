@@ -27,6 +27,7 @@ use crate::state::AppState;
 
 #[derive(RustEmbed)]
 #[folder = "../frontend/dist"]
+#[cfg_attr(debug_assertions, allow_missing = true)]
 struct FrontendAssets;
 
 /// Serve the generated `THIRD-PARTY-NOTICES.html` (from `cargo about`)
