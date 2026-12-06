@@ -35,6 +35,13 @@ type Key = (AppId, DepotId, ManifestId, String);
 pub type Environment<R = SteamDepotGameFiles<SnapChunkStore>, P = TypeTreeCache<TpkTypeTreeBlob>> =
     rabex_env::Environment<R, P>;
 
+#[cfg(feature = "unity")]
+pub type ReadObject<'env> = transform::unity::serializedfile::dump_value::ReadObject<
+    'env,
+    SteamDepotGameFiles<SnapChunkStore>,
+    TypeTreeCache<TpkTypeTreeBlob>,
+>;
+
 #[derive(Default)]
 pub struct ManifestScratch {
     /// Outer `OnceLock`: has the unity probe run? Inner `Option`: is it

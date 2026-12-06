@@ -13,17 +13,21 @@ use transform::diff::{DiffInput, LineIndex, unified_diff_keyed};
 use transform::structured::{DiffSide, NodeContent};
 
 use crate::http::ApiError;
-#[cfg(feature = "unity")]
-use crate::platform_paths::resolve_path;
 use crate::state::{AppState, Snapshot};
 use crate::steam::{AppId, DepotId, ManifestId};
+#[cfg(feature = "unity")]
+use {
+    crate::platform_paths::resolve_path,
+    crate::state::manifest_cache::{ManifestScratch, ReadObject, UnityScratch},
+    rabex_env::rabex::objects::pptr::PathId,
+};
 
 use super::dll_side_bytes;
 use crate::routes::Result;
 use crate::routes::diff::{default_branch, diff_label};
 use crate::routes::dll_links::{self, ByteLink};
 
-/// Query string for the per-node structured-diff content endpoint; `node_id` is the raw tree-row id, parsed into per-side dump targets by [`split_diff_id`]'s prefix shape.
+/// Query of the per-node structured-diff endpoint.
 #[derive(Deserialize, utoipa::IntoParams)]
 pub struct StructuredDiffNodeQuery {
     pub path: String,
@@ -33,13 +37,13 @@ pub struct StructuredDiffNodeQuery {
     pub target_manifest_id: ManifestId,
     #[serde(default = "default_branch")]
     pub target_branch: String,
-    /// Opaque node id from the diff tree's `id` field.
+    /// Diff tree row id, parsed per side by [`split_diff_id`].
     pub node_id: String,
 }
 
 /// Structured tree diff node content
 ///
-/// Dumps both sides as JSON and runs the same unified-diff as `/file/diff`. When only one side has a path-id, returns that side's JSON unchanged (no `+`/`-` decorations) for an added/removed node.
+/// Unified diff of both sides' dumps, as `/file/diff` renders it; the lone side's dump for an added/removed node.
 #[utoipa::path(
     get,
     path = "/api/apps/{appid}/depots/{depot_id}/manifests/{manifest_id}/file/structured-diff/node",
@@ -91,20 +95,16 @@ pub async fn manifest_file_structured_diff_node(
     }
 
     #[cfg(feature = "unity")]
-    if matches!(kind, Some(Transformer::UnityBundle)) {
-        return bundle_node_body(&state, appid, depot_id, manifest_id, &q).await;
-    }
-
-    #[cfg(feature = "unity")]
     {
-        return unity_serialized_node_body(&state, appid, depot_id, manifest_id, &q).await;
+        let bundle = matches!(kind, Some(Transformer::UnityBundle));
+        return unity_node_body(&state, appid, depot_id, manifest_id, &q, bundle).await;
     }
 
     #[cfg(not(feature = "unity"))]
     unreachable!("non-Dll variants filtered out above when unity is disabled")
 }
 
-/// Per-node body for the Dll route: `base_id`/`target_id` are `type:<FQN>` ids from [`transform::dll::diff::build_tree`]; decompiles via `ilspycmd -t` (cached) and returns a unified diff, or the lone side verbatim for added/removed.
+/// Per-node body of a Dll type (`type:<FQN>` ids), decompiled via `ilspycmd -t`.
 async fn dll_node_body(
     state: &AppState,
     appid: AppId,
@@ -173,9 +173,7 @@ async fn dll_node_body(
     Ok((crate::http::ImmutableCache, body))
 }
 
-/// Per-node body for the addressables catalog: [`split_diff_id`]-shaped
-/// ids wrapping `key:<…>` / `bundle:<…>`; each side dumps the node's
-/// JSON, both together go through the unified diff.
+/// Per-node body of an addressables catalog key (`key:<…>` ids).
 #[cfg(feature = "unity")]
 async fn addressables_node_body(
     state: &AppState,
@@ -285,250 +283,181 @@ async fn addressables_node_body(
     Ok((crate::http::ImmutableCache, body))
 }
 
-/// Per-node body for the UnityBundle route. Bundle node ids carry an `archive:<entry>/` prefix wrapping the [`split_diff_id`] shapes (`base:`/`target:`/`mod:`); stripping both gives a plain `obj:<pid>` for [`transform::unity::serializedfile::dump_value::dump_bundle_object_json`].
-///
-/// One-sided (fully Added/Removed) rows have no `base:`/`target:` wrapper, so both sides are tried speculatively; the expected missing-side error is swallowed rather than failing the request.
+/// Per-node body of a unity object, in a bundle (`archive:<entry>/…` ids) or a SerializedFile.
 #[cfg(feature = "unity")]
-async fn bundle_node_body(
+async fn unity_node_body(
     state: &AppState,
     appid: AppId,
     depot_id: DepotId,
     manifest_id: ManifestId,
     q: &StructuredDiffNodeQuery,
+    bundle: bool,
 ) -> Result<(crate::http::ImmutableCache, Response)> {
-    let (base_target, target_target) = parse_bundle_node_id(&q.node_id);
-    if base_target.is_none() && target_target.is_none() {
+    let (base_object, target_object) = if bundle {
+        parse_bundle_node_id(&q.node_id)
+    } else {
+        let (base, target) = split_diff_id(&q.node_id);
+        let to_ref = |id| {
+            transform::unity::serializedfile::tree::parse_object_node_id(id)
+                .map(UnityObjectRef::Serialized)
+        };
+        (base.and_then(to_ref), target.and_then(to_ref))
+    };
+    if base_object.is_none() && target_object.is_none() {
         return Err(ApiError::bad_request(format!(
-            "bundle structured-diff/node: id has no body: {}",
+            "structured-diff/node: id has no object: {}",
             q.node_id
         )));
     }
 
-    let base_snap = open_node_snapshot(
-        state,
-        appid,
-        depot_id,
-        manifest_id,
-        &q.branch,
-        base_target.is_some(),
-    )
-    .await?;
-    let target_snap = open_node_snapshot(
-        state,
-        appid,
+    let (base_side, target_side) = tokio::try_join!(
+        open_unity_side(
+            state,
+            appid,
+            depot_id,
+            manifest_id,
+            &q.branch,
+            &q.path,
+            base_object
+        ),
+        open_unity_side(
+            state,
+            appid,
+            q.target_depot_id,
+            q.target_manifest_id,
+            &q.target_branch,
+            &q.path,
+            target_object,
+        ),
+    )?;
+    let creation_time = |side: &Option<UnitySide>| side.as_ref().map_or(0, |s| s.creation_time);
+    let base_label = diff_label(depot_id, manifest_id, creation_time(&base_side));
+    let target_label = diff_label(
         q.target_depot_id,
         q.target_manifest_id,
-        &q.target_branch,
-        target_target.is_some(),
-    )
-    .await?;
+        creation_time(&target_side),
+    );
 
-    let base_ct = base_snap
-        .as_ref()
-        .map(|s| s.manifest().creation_time)
-        .unwrap_or(0);
-    let target_ct = target_snap
-        .as_ref()
-        .map(|s| s.manifest().creation_time)
-        .unwrap_or(0);
-    let base_path = base_snap
-        .as_ref()
-        .map(|s| resolve_path(s.manifest(), &q.path));
-    let target_path = target_snap
-        .as_ref()
-        .map(|s| resolve_path(s.manifest(), &q.path));
-
-    let base_side = base_snap
-        .as_ref()
-        .map(|s| unity_side_with_scratch(state, appid, depot_id, manifest_id, &q.branch, s.clone()))
-        .transpose()?;
-    let target_side = target_snap
-        .as_ref()
-        .map(|s| {
-            unity_side_with_scratch(
-                state,
-                appid,
-                q.target_depot_id,
-                q.target_manifest_id,
-                &q.target_branch,
-                s.clone(),
-            )
-        })
-        .transpose()?;
-
-    // PPtr markers are side-agnostic; per-line side comes from the unified-diff `+`/`-` gutter.
     let (base_text, target_text) = tokio::task::spawn_blocking(move || {
-        let dump_side =
-            |side: Option<(Arc<crate::state::manifest_cache::ManifestScratch>, String)>,
-             bundle_path: Option<String>,
-             target: Option<(String, rabex_env::rabex::objects::pptr::PathId)>|
-             -> Option<anyhow::Result<Dumped>> {
-                side.zip(bundle_path).zip(target).map(
-                    |(((scratch, data_dir), bundle_path), (entry, pid))| {
-                        let unity = scratch
-                            .unity_already_initialized()
-                            .expect("unity scratch was initialised on the async side");
-                        let env = &unity.env;
-                        let opts = unity.dump_options()?;
-                        let (mime, text) =
-                            transform::unity::serializedfile::dump_value::dump_bundle_object_json(
-                                env,
-                                &data_dir,
-                                &bundle_path,
-                                &entry,
-                                pid,
-                                opts,
-                            )?;
-                        Ok(Dumped::unity(mime, text))
-                    },
-                )
-            };
-        (
-            dump_side(base_side, base_path, base_target),
-            dump_side(target_side, target_path, target_target),
-        )
+        dump_unity_pair(base_side.as_ref(), target_side.as_ref())
     })
     .await
-    .map_err(|e| ApiError::internal(format!("structured-diff/node task panicked: {e}")))?;
+    .map_err(|e| ApiError::internal(format!("structured-diff/node task panicked: {e}")))?
+    .map_err(|e| ApiError::internal(format!("{e:#}")))?;
 
-    // Per-side errors degrade to "no content" rather than failing the request: a one-sided row has no wrapper, so both sides were tried speculatively and one is expected to error.
-    let base_text = base_text.and_then(|r| r.ok());
-    let target_text = target_text.and_then(|r| r.ok());
-
-    let base_label = diff_label(depot_id, manifest_id, base_ct);
-    let target_label = diff_label(q.target_depot_id, q.target_manifest_id, target_ct);
-    let body = match node_body_response(base_text, target_text, &base_label, &target_label) {
-        Some(body) => body,
-        None => {
-            return Err(ApiError::bad_request(format!(
-                "bundle structured-diff/node could not resolve any side: {}",
+    let body = node_body_response(base_text, target_text, &base_label, &target_label).ok_or_else(
+        || {
+            ApiError::bad_request(format!(
+                "structured-diff/node: neither side has the object: {}",
                 q.node_id
-            )));
-        }
-    };
+            ))
+        },
+    )?;
     Ok((crate::http::ImmutableCache, body))
 }
 
 #[cfg(feature = "unity")]
-async fn unity_serialized_node_body(
+#[derive(Debug, PartialEq)]
+enum UnityObjectRef {
+    Serialized(PathId),
+    /// Rows of a one-sided archive entry have no `base:`/`target:`; one bundle lacks `entry`.
+    Bundle {
+        entry: String,
+        path_id: PathId,
+    },
+}
+
+/// One side of a unity node: the manifest's unity scratch and the object to dump there.
+#[cfg(feature = "unity")]
+struct UnitySide {
+    scratch: Arc<ManifestScratch>,
+    data_dir: String,
+    /// Depot path of the SerializedFile or bundle on this side.
+    path: String,
+    creation_time: u32,
+    object: UnityObjectRef,
+}
+
+#[cfg(feature = "unity")]
+async fn open_unity_side(
     state: &AppState,
     appid: AppId,
     depot_id: DepotId,
     manifest_id: ManifestId,
-    q: &StructuredDiffNodeQuery,
-) -> Result<(crate::http::ImmutableCache, Response)> {
-    // Split into per-side inner ids, then parse the unity `obj:<pathid>` shape; other shapes (section headers, class-stats rows) have no per-object content.
-    fn parse_obj_id(node_id: &str) -> Option<i64> {
-        transform::unity::serializedfile::tree::parse_object_node_id(node_id)
-    }
-    let (base_inner, target_inner) = split_diff_id(&q.node_id);
-    let base_pid = base_inner.and_then(parse_obj_id);
-    let target_pid = target_inner.and_then(parse_obj_id);
-
-    let base_snap = open_node_snapshot(
-        state,
-        appid,
-        depot_id,
-        manifest_id,
-        &q.branch,
-        base_pid.is_some(),
-    )
-    .await?;
-    let target_snap = open_node_snapshot(
-        state,
-        appid,
-        q.target_depot_id,
-        q.target_manifest_id,
-        &q.target_branch,
-        target_pid.is_some(),
-    )
-    .await?;
-
-    let base_path = base_snap
-        .as_ref()
-        .map(|s| resolve_path(s.manifest(), &q.path));
-    let target_path = target_snap
-        .as_ref()
-        .map(|s| resolve_path(s.manifest(), &q.path));
-    let base_ct = base_snap
-        .as_ref()
-        .map(|s| s.manifest().creation_time)
-        .unwrap_or(0);
-    let target_ct = target_snap
-        .as_ref()
-        .map(|s| s.manifest().creation_time)
-        .unwrap_or(0);
-
-    let base_side = base_snap
-        .as_ref()
-        .map(|s| unity_side_with_scratch(state, appid, depot_id, manifest_id, &q.branch, s.clone()))
-        .transpose()?;
-    let target_side = target_snap
-        .as_ref()
-        .map(|s| {
-            unity_side_with_scratch(
-                state,
-                appid,
-                q.target_depot_id,
-                q.target_manifest_id,
-                &q.target_branch,
-                s.clone(),
-            )
-        })
-        .transpose()?;
-
-    let (base_text, target_text) = tokio::task::spawn_blocking(move || {
-        let dump_side =
-            |side: Option<(Arc<crate::state::manifest_cache::ManifestScratch>, String)>,
-             path: Option<String>,
-             pid: Option<rabex_env::rabex::objects::pptr::PathId>|
-             -> Option<anyhow::Result<Dumped>> {
-                side.zip(path)
-                    .zip(pid)
-                    .map(|(((scratch, data_dir), path), pid)| {
-                        let unity = scratch
-                            .unity_already_initialized()
-                            .expect("unity scratch was initialised on the async side");
-                        let opts = unity.dump_options()?;
-                        let (mime, text) =
-                            transform::unity::serializedfile::dump_value::dump_object_json(
-                                &unity.env, &data_dir, &path, pid, opts,
-                            )?;
-                        Ok(Dumped::unity(mime, text))
-                    })
-            };
-        (
-            dump_side(base_side, base_path, base_pid),
-            dump_side(target_side, target_path, target_pid),
-        )
-    })
-    .await
-    .map_err(|e| ApiError::internal(format!("structured-diff/node task panicked: {e}")))?;
-
-    let base_text = base_text
-        .transpose()
-        .map_err(|e| ApiError::internal(e.to_string()))?;
-    let target_text = target_text
-        .transpose()
-        .map_err(|e| ApiError::internal(e.to_string()))?;
-
-    let base_label = diff_label(depot_id, manifest_id, base_ct);
-    let target_label = diff_label(q.target_depot_id, q.target_manifest_id, target_ct);
-    let body = match node_body_response(base_text, target_text, &base_label, &target_label) {
-        Some(body) => body,
-        None => {
-            return Err(ApiError::bad_request(
-                "structured-diff/node ids did not parse to object ids",
-            ));
-        }
+    branch: &str,
+    path: &str,
+    object: Option<UnityObjectRef>,
+) -> Result<Option<UnitySide>> {
+    let Some(object) = object else {
+        return Ok(None);
     };
-    Ok((crate::http::ImmutableCache, body))
+    let snap = Arc::new(
+        state
+            .open_manifest(appid, depot_id, manifest_id, branch)
+            .await?,
+    );
+    let creation_time = snap.manifest().creation_time;
+    let path = resolve_path(snap.manifest(), path);
+    let (scratch, data_dir) =
+        crate::routes::unity::scratch_side(state, appid, depot_id, manifest_id, branch, snap)?;
+    Ok(Some(UnitySide {
+        scratch,
+        data_dir,
+        path,
+        creation_time,
+        object,
+    }))
+}
+
+#[cfg(feature = "unity")]
+impl UnitySide {
+    fn unity(&self) -> &UnityScratch {
+        self.scratch
+            .unity_already_initialized()
+            .expect("scratch_side initialised the unity scratch")
+    }
+
+    fn read(&self) -> anyhow::Result<Option<ReadObject<'_>>> {
+        use transform::unity::serializedfile::dump_value::{read_bundle_object, read_object};
+
+        let env = &self.unity().env;
+        match &self.object {
+            UnityObjectRef::Serialized(path_id) => {
+                read_object(env, &self.data_dir, &self.path, *path_id).map(Some)
+            }
+            UnityObjectRef::Bundle { entry, path_id } => {
+                read_bundle_object(env, &self.data_dir, &self.path, entry, *path_id)
+            }
+        }
+    }
+
+    fn dump(&self, object: ReadObject<'_>) -> anyhow::Result<Dumped> {
+        let (mime, text) = object.dump(&self.data_dir, self.unity().dump_options()?)?;
+        Ok(Dumped::unity(mime, text))
+    }
+}
+
+/// Read both sides, then dump each.
+#[cfg(feature = "unity")]
+fn dump_unity_pair(
+    base: Option<&UnitySide>,
+    target: Option<&UnitySide>,
+) -> anyhow::Result<(Option<Dumped>, Option<Dumped>)> {
+    let base_object = base.map(UnitySide::read).transpose()?.flatten();
+    let target_object = target.map(UnitySide::read).transpose()?.flatten();
+
+    let dump = |side: Option<&UnitySide>, object: Option<ReadObject<'_>>| {
+        side.zip(object)
+            .map(|(side, object)| side.dump(object))
+            .transpose()
+    };
+    Ok((dump(base, base_object)?, dump(target, target_object)?))
 }
 
 /// MIME type of a decompiled C# body.
 const MIME_CSHARP: &str = "text/x-csharp";
 
-/// One side of a Dll node: its manifest, assembly bytes, the sha the decompile cache is keyed on, and the manifest's creation time.
+/// One side of a Dll node; `sha` keys the decompile cache.
 struct DllSide {
     snap: Arc<Snapshot>,
     bytes: Bytes,
@@ -672,20 +601,20 @@ fn node_body(
     })
 }
 
-/// Resolve a bundle diff-tree node id to per-side `(archive_entry, obj_pid)` tuples: strips the outer `archive:<entry>/` prefix, then [`split_diff_id`]s and parses the object path-id on each side.
-/// `None` for a side with no parseable object id (section headers, class-stats rows, malformed input).
+/// `None` for a side without an object.
 #[cfg(feature = "unity")]
-type ArchiveObjectRef = (String, i64);
-
-#[cfg(feature = "unity")]
-fn parse_bundle_node_id(node_id: &str) -> (Option<ArchiveObjectRef>, Option<ArchiveObjectRef>) {
+fn parse_bundle_node_id(node_id: &str) -> (Option<UnityObjectRef>, Option<UnityObjectRef>) {
     let Some((entry, inner)) = transform::unity::bundle::parse_archive_id(node_id) else {
         return (None, None);
     };
     let (base_inner, target_inner) = split_diff_id(inner);
     let parse_obj = |s: &str| {
-        transform::unity::serializedfile::tree::parse_object_node_id(s)
-            .map(|pid| (entry.to_string(), pid))
+        transform::unity::serializedfile::tree::parse_object_node_id(s).map(|path_id| {
+            UnityObjectRef::Bundle {
+                entry: entry.to_string(),
+                path_id,
+            }
+        })
     };
     (
         base_inner.and_then(parse_obj),
@@ -759,15 +688,17 @@ async fn open_node_snapshot(
     )))
 }
 
-/// Resolve the per-manifest unity `Environment` + data_dir — see
-/// [`crate::routes::unity::scratch_side`]; 415s if the manifest isn't a
-/// unity game.
-#[cfg(feature = "unity")]
-use crate::routes::unity::scratch_side as unity_side_with_scratch;
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "unity")]
+    fn bundle_ref(entry: &str, path_id: PathId) -> UnityObjectRef {
+        UnityObjectRef::Bundle {
+            entry: entry.to_string(),
+            path_id,
+        }
+    }
 
     fn link(range: std::ops::Range<usize>, node_id: &str) -> ByteLink {
         ByteLink {
@@ -886,19 +817,15 @@ mod tests {
         );
     }
 
-    /// Matched-pair (both sides see the same object) inside a bundle:
-    /// `archive:<entry>/obj:N`. Both per-side targets resolve to the
-    /// same `(entry, pid)`.
     #[cfg(feature = "unity")]
     #[test]
     fn parse_bundle_node_id_matched_pair() {
         let (base, target) = parse_bundle_node_id("archive:CAB-abc/obj:42");
-        assert_eq!(base, Some(("CAB-abc".to_string(), 42)));
-        assert_eq!(target, Some(("CAB-abc".to_string(), 42)));
+        assert_eq!(base, Some(bundle_ref("CAB-abc", 42)));
+        assert_eq!(target, Some(bundle_ref("CAB-abc", 42)));
     }
 
-    /// One-sided row inside a matched archive subtree: the side marker lives *inside* the archive prefix.
-    /// Regression test for the "id has no body" bug where the outer split saw no side prefix against `archive:CAB-.../target:obj:335`.
+    /// The side prefix sits inside the archive prefix.
     #[cfg(feature = "unity")]
     #[test]
     fn parse_bundle_node_id_one_sided_target() {
@@ -907,7 +834,7 @@ mod tests {
         assert_eq!(base, None);
         assert_eq!(
             target,
-            Some(("CAB-d2149d4004bbc85c803fc79e72339a31".to_string(), 335))
+            Some(bundle_ref("CAB-d2149d4004bbc85c803fc79e72339a31", 335))
         );
     }
 
@@ -915,21 +842,18 @@ mod tests {
     #[test]
     fn parse_bundle_node_id_one_sided_base() {
         let (base, target) = parse_bundle_node_id("archive:CAB-abc/base:obj:7");
-        assert_eq!(base, Some(("CAB-abc".to_string(), 7)));
+        assert_eq!(base, Some(bundle_ref("CAB-abc", 7)));
         assert_eq!(target, None);
     }
 
-    /// Renumbered object: same logical asset on both sides but its
-    /// path-id changed between manifests.
     #[cfg(feature = "unity")]
     #[test]
     fn parse_bundle_node_id_mod_pair() {
         let (base, target) = parse_bundle_node_id("archive:CAB-abc/mod:obj:10,obj:11");
-        assert_eq!(base, Some(("CAB-abc".to_string(), 10)));
-        assert_eq!(target, Some(("CAB-abc".to_string(), 11)));
+        assert_eq!(base, Some(bundle_ref("CAB-abc", 10)));
+        assert_eq!(target, Some(bundle_ref("CAB-abc", 11)));
     }
 
-    /// Section header / class-stats row inside an archive: no per-object body to dump.
     #[cfg(feature = "unity")]
     #[test]
     fn parse_bundle_node_id_non_object_inner() {
@@ -938,7 +862,6 @@ mod tests {
         assert_eq!(target, None);
     }
 
-    /// Ids that don't even carry the archive prefix don't belong in this endpoint at all.
     #[cfg(feature = "unity")]
     #[test]
     fn parse_bundle_node_id_no_archive_prefix() {
