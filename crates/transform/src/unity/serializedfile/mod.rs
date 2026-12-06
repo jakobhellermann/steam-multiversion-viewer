@@ -9,6 +9,7 @@ pub mod dump_value;
 mod field_enums;
 pub mod format;
 pub mod markers;
+pub mod one_sided_defaults;
 pub mod shader;
 pub mod texture;
 pub mod tree;

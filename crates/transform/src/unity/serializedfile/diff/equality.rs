@@ -9,6 +9,7 @@ use serde_value::Value;
 use crate::structured::NodeStatus;
 
 use super::super::markers::pptr_from_map;
+use super::super::one_sided_defaults;
 use super::BodyIndex;
 
 pub(crate) fn object_bytes<'a, R: EnvResolver, P>(
@@ -30,8 +31,12 @@ pub(crate) fn matched_status<R: EnvResolver, P: TypeTreeProvider>(
 ) -> NodeStatus {
     match (base_bodies.get(&base_pid), target_bodies.get(&target_pid)) {
         (Some(bb), Some(tb)) if bb == tb => NodeStatus::Unchanged,
+        // Only decode where it can help: pptr renumbers keep the byte length, one-sided
+        // fields change the typetree.
         (Some(bb), Some(tb))
-            if bb.len() == tb.len()
+            if (bb.len() == tb.len()
+                || one_sided_defaults::ENABLED
+                    && types_differ(base_file, base_pid, target_file, target_pid))
                 && objects_equal_modulo_pptr(base_file, base_pid, target_file, target_pid) =>
         {
             NodeStatus::Unchanged
@@ -50,6 +55,23 @@ pub(crate) fn matched_status<R: EnvResolver, P: TypeTreeProvider>(
     }
 }
 
+fn types_differ<R: EnvResolver, P>(
+    base_file: &SerializedFileHandle<'_, R, P>,
+    base_pid: PathId,
+    target_file: &SerializedFileHandle<'_, R, P>,
+    target_pid: PathId,
+) -> bool {
+    fn typetree_hash<R, P>(file: &SerializedFileHandle<'_, R, P>, pid: PathId) -> Option<[u8; 16]> {
+        let info = file.file.get_object_info(pid)?;
+        let ty = file
+            .file
+            .m_Types
+            .get(usize::try_from(info.m_TypeID).ok()?)?;
+        Some(ty.m_OldTypeHash)
+    }
+    typetree_hash(base_file, base_pid) != typetree_hash(target_file, target_pid)
+}
+
 fn objects_equal_modulo_pptr<R: EnvResolver, P: TypeTreeProvider>(
     base_file: &SerializedFileHandle<'_, R, P>,
     base_pid: PathId,
@@ -66,9 +88,12 @@ fn objects_equal_modulo_pptr<R: EnvResolver, P: TypeTreeProvider>(
     // between same-depot manifests with the object otherwise identical.
     let float_tolerance = base_handle.class_id() == ClassId::HingeJoint2D
         && target_handle.class_id() == ClassId::HingeJoint2D;
-    let (Ok(base_val), Ok(target_val)) = (base_handle.read(), target_handle.read()) else {
+    let (Ok(mut base_val), Ok(mut target_val)) = (base_handle.read(), target_handle.read()) else {
         return false;
     };
+    if one_sided_defaults::ENABLED {
+        one_sided_defaults::strip(&mut base_val, &mut target_val);
+    }
     values_equal_modulo_pptr(
         base_file,
         &base_val,
@@ -78,7 +103,6 @@ fn objects_equal_modulo_pptr<R: EnvResolver, P: TypeTreeProvider>(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 fn values_equal_modulo_pptr<R: EnvResolver, P: TypeTreeProvider>(
     base_file: &SerializedFileHandle<'_, R, P>,
     base: &Value,
@@ -116,27 +140,6 @@ fn values_equal_modulo_pptr<R: EnvResolver, P: TypeTreeProvider>(
 // observed anchors at ~0 differ by ~2e-7 between manifests.
 fn floats_equal(a: f64, b: f64) -> bool {
     (a - b).abs() <= 1e-5 * a.abs().max(b.abs()) + 1e-6
-}
-
-#[cfg(test)]
-mod tests {
-    use super::floats_equal;
-
-    #[test]
-    fn few_ulp_diffs_are_equal() {
-        assert!(floats_equal(1.4599998, 1.4600008));
-        assert!(floats_equal(-0.0, 0.0));
-        assert!(floats_equal(999999.0, 999_999.5));
-        assert!(floats_equal(1.9073486328125e-06, 2.096707703458378e-06));
-        assert!(floats_equal(0.0, 1e-7));
-    }
-
-    #[test]
-    fn real_edits_differ() {
-        assert!(!floats_equal(1.46, 1.47));
-        assert!(!floats_equal(0.0, 0.002));
-        assert!(!floats_equal(-1.46, 1.46));
-    }
 }
 
 fn pptr_refs_equal<R: EnvResolver, P: TypeTreeProvider>(
@@ -204,5 +207,26 @@ fn value_m_name(value: &Value) -> Option<String> {
     match map.get(&Value::String("m_Name".to_string()))? {
         Value::String(s) if !s.is_empty() => Some(s.clone()),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::floats_equal;
+
+    #[test]
+    fn few_ulp_diffs_are_equal() {
+        assert!(floats_equal(1.4599998, 1.4600008));
+        assert!(floats_equal(-0.0, 0.0));
+        assert!(floats_equal(999999.0, 999_999.5));
+        assert!(floats_equal(1.9073486328125e-06, 2.096707703458378e-06));
+        assert!(floats_equal(0.0, 1e-7));
+    }
+
+    #[test]
+    fn real_edits_differ() {
+        assert!(!floats_equal(1.46, 1.47));
+        assert!(!floats_equal(0.0, 0.002));
+        assert!(!floats_equal(-1.46, 1.46));
     }
 }
