@@ -63,7 +63,7 @@ fn diff_key_rows(base: &CatalogView, target: &CatalogView) -> Vec<Node> {
     let base_self_keys = self_keys(base);
 
     let mut rows = Vec::new();
-    for (key, _) in &base.keys {
+    for key in base.keys.keys() {
         let locations = base.key_locations(key);
         match self_bundle(&locations) {
             Some((_, abro)) => {

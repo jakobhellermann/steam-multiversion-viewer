@@ -245,7 +245,7 @@ fn location_json(loc: &ResourceLocation, locations: &[ResourceLocation]) -> serd
             .dependencies
             .iter()
             .filter_map(|&i| locations.get(i))
-            .map(|d| dependency_label(d))
+            .map(dependency_label)
             .collect::<Vec<_>>(),
         "bundle": bundle_of(loc).map(|abro| serde_json::json!({
             "name": abro.bundle_name.as_str(),
