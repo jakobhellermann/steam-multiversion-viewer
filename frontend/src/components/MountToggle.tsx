@@ -42,7 +42,7 @@ export function MountToggle() {
     ? `Mount: ${(mutation.error as Error).message}`
     : mounted
       ? `Mounted at ${status.data?.state === "mounted" ? status.data.mountpoint : ""}`
-      : "Mount (idle) — click to mount the depot tree";
+      : "Mount";
 
   const lastError = mutation.error as Error | null;
 

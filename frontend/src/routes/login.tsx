@@ -128,7 +128,7 @@ function PendingPanel({ pending }: { pending: NonNullable<AuthStatus["pending"]>
       <div className="space-y-4">
         {pending.device_available ? (
           <>
-            <p className="text-sm text-slate-400">Approve the login the the steam app.</p>
+            <p className="text-sm text-slate-400">Approve the login in the steam app.</p>
             <p className="text-sm text-slate-400">
               Alternatively, enter the code from "Get Steam Guard Code"
               {pending.details && (

@@ -193,7 +193,7 @@ function StorePage() {
           onChange={setIncludeUnreferenced}
           label={`Unreferenced chunks (${store.data.unreferenced.chunks.toLocaleString()})`}
           bytes={store.data.unreferenced.bytes}
-          note="On disk but referenced by no manifest — leftovers from aborted downloads or dropped metadata."
+          note="On disk but referenced by no manifest."
         />
       )}
 
@@ -203,7 +203,7 @@ function StorePage() {
           disabled={clearAllMeta}
           onChange={setClearEmptyMeta}
           label={`Manifests without chunks (${meta.empty.length})`}
-          note="Cached version metadata with nothing downloaded — e.g. from opening an app page."
+          note="Cached version metadata with nothing downloaded."
         />
       )}
 

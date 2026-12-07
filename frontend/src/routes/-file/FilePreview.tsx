@@ -96,9 +96,7 @@ export function FilePreview({
     return (
       <section className={sectionClass}>
         {header}
-        <p className="text-sm text-slate-500">
-          Binary file — {formatBytes(view.size)}. No inline preview.
-        </p>
+        <p className="text-sm text-slate-500">Binary file ({formatBytes(view.size)}).</p>
       </section>
     );
   } else if (view.content_kind === "too_large") {
