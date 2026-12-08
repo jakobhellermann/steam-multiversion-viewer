@@ -24,23 +24,14 @@ import { useBranchFilter } from "../lib/useBranchFilter";
 import { queryKeys } from "../data/queryKeys";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 
-// Re-exported for the route files that import it alongside the component.
 export { diffTargetKey };
 
-/// File-context the file-view page hands in so the menu can hide
-/// manifests whose version of this single file is identical to the
-/// base. Drives a `POST /file/diff-targets` query.
 export type FileContext = {
   appid: number;
   base: ManifestRef;
   path: string;
 };
 
-/// URL of the page that opens this candidate in isolation. For
-/// file-context calls we stay on the file-detail page (same `path`);
-/// otherwise we land on the manifest detail page. Used as the `href`
-/// on the dropdown rows so middle-click / ctrl-click works as
-/// expected.
 function candidateHref(
   appid: number,
   c: CompareCandidate,
@@ -56,6 +47,7 @@ function candidateHref(
   return `/apps/${appid}/depots/${c.depotId}/manifests/${c.manifestId}${qs ? `?${qs}` : ""}`;
 }
 
+/// Picks the manifests to compare the current one against.
 export function CompareMenu({
   appInfo,
   extras,
@@ -77,21 +69,14 @@ export function CompareMenu({
   selected: Set<string>;
   onChange: (next: Set<string>) => void;
   error?: Error | null;
-  /// When set, the menu filters out manifests where the file at
-  /// `fileContext.path` is identical to the base — only `different`
-  /// and `missing` candidates remain.
+  /// Lists only manifests where this file differs.
   fileContext?: FileContext;
-  /// When set (and `fileContext` is not), the menu filters out
-  /// manifests where no path matching `searchQuery` differs from
-  /// `searchBase`. Used by the manifest-detail page so an active
-  /// search restricts the compare-to dropdown to targets that
-  /// actually have changes inside the search results.
+  /// Without `fileContext`: lists only manifests where a path matching the query differs.
   searchQuery?: string;
   searchBase?: ManifestRef;
 }) {
   const [open, setOpen] = useState(false);
-  // Hovering or focusing the trigger, or opening the menu, starts the search-filter request: it
-  // follows the search box, so fetching while the menu is untouched would run one per keystroke.
+  // The search filter follows the search box, so it is only requested once the trigger is used.
   const [searchWanted, setSearchWanted] = useState(false);
   const [activeDepotId, setActiveDepotId] = useState<number | null>(currentDepotId);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -112,16 +97,11 @@ export function CompareMenu({
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);
-  // Group every known manifest (official + tracked) under its depot. Per
-  // entry we keep creation_time from manifest_statuses (0 if unknown)
-  // so each depot's submenu can sort chronologically.
   const groups = useMemo<DepotGroup[]>(
     () => buildDepotGroups(appInfo, extras, statuses, currentDepotId, currentManifestId),
     [appInfo, extras, statuses, currentDepotId, currentManifestId],
   );
 
-  // Distinct branches across all candidates, in encounter order. Drives
-  // the branch filter at the bottom of the depot column.
   const allCandidateBranches = useMemo(() => {
     const ordered: string[] = [];
     const seen = new Set<string>();
@@ -138,8 +118,6 @@ export function CompareMenu({
     }
     return ordered;
   }, [groups]);
-  // Which branches to hide from the candidate list. Shared with the
-  // app-overview page (persisted per appid) and defaulting to public-only.
   const {
     hidden: hiddenBranches,
     toggle: toggleBranch,
@@ -147,20 +125,11 @@ export function CompareMenu({
     hideAll: hideAllBranches,
     only: onlyBranch,
   } = useBranchFilter(appInfo.appid, allCandidateBranches);
-  // The branch filter is a popover, not an inline list — the default
-  // (public only) is what you want almost all the time, so it stays out
-  // of the way until clicked. It lives at the top of the depot column so
-  // its anchor stays put as the candidate list (and the dropdown) grows
-  // downward.
   const [branchMenuOpen, setBranchMenuOpen] = useState(false);
   useEffect(() => {
     if (!open) setBranchMenuOpen(false);
   }, [open]);
 
-  // When the menu is bound to a specific file (file-view page), ask the
-  // backend which candidates have a *different* version of that file.
-  // We only enable the query while the menu is open so opening a file
-  // doesn't burn a round trip per page load.
   const others = useMemo<ManifestRef[]>(() => {
     if (!fileContext) return [];
     return groups.flatMap((g) =>
@@ -180,9 +149,7 @@ export function CompareMenu({
       fileContext?.base.depot_id,
       fileContext?.base.manifest_id,
       fileContext?.path,
-      // Sort the candidate list so ordering changes (e.g. once the
-      // manifests-status query lands and we re-sort by creation_time)
-      // don't fragment the cache into "same content, different key".
+      // Sorted: candidates get reordered once creation times load.
       others
         .map((r) => `${r.depot_id}/${r.manifest_id}`)
         .sort()
@@ -190,17 +157,11 @@ export function CompareMenu({
     ],
     queryFn: () =>
       fetchFileDiffTargets(fileContext!.appid, fileContext!.base, others, fileContext!.path),
-    // Prefetch — independent of `open` — so opening the menu has the
-    // filter ready instead of flashing "Checking…". Cheap when the
-    // candidate manifests are already in the backend's cache.
+    // Fetched before the menu opens so it opens filtered.
     enabled: fileContext != null && others.length > 0,
     staleTime: Infinity,
-    // POST request → browser http-cache won't store it; rely on react-
-    // query's in-memory store instead. Manifests are immutable so a
-    // long gcTime is safe.
+    // A POST the HTTP cache doesn't store; manifests are immutable.
     gcTime: 60 * 60 * 1000,
-    // Closing + reopening the menu would otherwise reset `data` to
-    // undefined and flash the "Checking…" empty state again.
     placeholderData: (prev) => prev,
   });
   const fileStatusByKey = useMemo(() => {
@@ -213,10 +174,6 @@ export function CompareMenu({
     return map;
   }, [fileDiff.data, currentDepotId]);
 
-  // Manifest-detail search variant: hide candidates that have no diff
-  // in any path matching the user's current search box. Mutually
-  // exclusive with `fileContext` — the file-detail page never has a
-  // free-form search box.
   const settledQuery = useDebouncedValue(searchQuery?.trim() ?? "", 200);
   const searchActive = !fileContext && !!searchBase && settledQuery.length > 0;
   const searchOthers = useMemo<ManifestRef[]>(() => {
@@ -263,23 +220,16 @@ export function CompareMenu({
     const filterBranches = (gs: DepotGroup[]) =>
       filterGroupsByBranch(gs, hiddenBranches, currentDepotId);
     if (fileContext) {
-      // File-detail variant — original `/file/diff-targets` filter.
-      // Until the diff-targets query returns, don't render anything —
-      // otherwise the menu briefly shows every manifest and then collapses
-      // to the filtered subset, which looks like a flicker.
+      // Empty until loaded: the unfiltered list would flash before collapsing.
       if (!fileDiff.data) return [];
       const filtered = groups.map((g) => ({
         ...g,
-        // Keep only manifests where the file still exists *and* differs —
-        // skip both `same` (no change to show) and `missing` (deleted in
-        // that version, nothing to compare to).
+        // `missing` has nothing to compare against.
         candidates: g.candidates.filter(
           (c) => c.isCurrent || fileStatusByKey.get(c.key) === "different",
         ),
       }));
-      // Hide empty *other* depots but keep "this depot" — the right pane
-      // can then explicitly say "no different manifests in this depot"
-      // instead of the whole menu collapsing to "nothing".
+      // The current depot stays, so its pane can say it has no differing manifests.
       return filterBranches(
         filtered.filter((g) => g.depotId === currentDepotId || g.candidates.length > 0),
       );
@@ -306,8 +256,6 @@ export function CompareMenu({
     hiddenBranches,
   ]);
 
-  // If our previously-active depot stopped having candidates, fall back
-  // to the first available group.
   useEffect(() => {
     if (!open) return;
     if (!visibleGroups.find((g) => g.depotId === activeDepotId)) {
@@ -315,17 +263,9 @@ export function CompareMenu({
     }
   }, [open, visibleGroups, activeDepotId]);
 
-  // Game version per candidate. Read from the same `/game_info` query
-  // key shape that AppDetail and ManifestDetail use, so cache hits
-  // make the lookup free here. Only enabled while the menu is open so
-  // a passive file-detail page doesn't kick off N requests at mount.
   const candidates = useMemo(() => visibleGroups.flatMap((g) => g.candidates), [visibleGroups]);
   const gameInfoQueries = useQueries({
     queries: candidates.map((c) => ({
-      // Branch omitted from the key on purpose: game_info is content-
-      // addressed by manifest_id, so the same gid shares one entry across
-      // branches and with the manifest page + switcher. Branch is still
-      // passed to the fetch so the backend can open the manifest.
       queryKey: queryKeys.gameInfo(appInfo.appid, c.depotId, c.manifestId),
       queryFn: () => fetchGameInfo(appInfo.appid, c.depotId, c.manifestId, c.branch),
       enabled: open,
@@ -351,8 +291,6 @@ export function CompareMenu({
     onChange(next);
   };
   const count = selected.size;
-  // Compact summary for the branch-filter button: the single branch name
-  // when exactly one is shown (the common "public" case), else a count.
   const shownBranches = allCandidateBranches.filter((b) => !hiddenBranches.has(b));
   const branchLabel =
     hiddenBranches.size === 0
@@ -496,9 +434,6 @@ export function CompareMenu({
               <ul>
                 {activeGroup.candidates.map((c) => {
                   const checked = selected.has(c.key);
-                  // The manifest you're on: same layout as the others, but a
-                  // disabled "you are here" anchor (• instead of the checkmark)
-                  // so its date places it among them. Not selectable.
                   if (c.isCurrent) {
                     return (
                       <li key={c.key}>
@@ -529,19 +464,10 @@ export function CompareMenu({
                   }
                   return (
                     <li key={c.key}>
-                      {/*
-                        `<a>` rather than `<button>` so middle-click /
-                        ctrl-click open the candidate in a new tab. We
-                        intercept the plain left-click to toggle the
-                        compare-set inline; modifier-clicks fall through
-                        to the browser's default navigation.
-                      */}
+                      {/* A link so modifier and middle clicks open the candidate on its own. */}
                       <a
                         href={candidateHref(appInfo.appid, c, fileContext)}
                         onClick={(e) => {
-                          // Only let ctrl/cmd/alt (new tab/window) fall
-                          // through to the browser's default navigation;
-                          // shift is reserved for a future range-select.
                           if (e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey) return;
                           e.preventDefault();
                           toggle(c.key);

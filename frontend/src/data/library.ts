@@ -4,8 +4,7 @@ import { queryOptions, useQuery, type UseQueryResult } from "@tanstack/react-que
 import { fetchLibrary, type OwnedGame } from "./api";
 import { queryKeys } from "./queryKeys";
 
-/// Preloaded owned games can be a last-known copy; once older than the backend's HTTP max-age
-/// they are refetched in the background.
+/// Preloaded games can be a last-known copy, refetched once older than the backend's max-age.
 export const libraryQuery = queryOptions({
   queryKey: queryKeys.library(),
   queryFn: fetchLibrary,

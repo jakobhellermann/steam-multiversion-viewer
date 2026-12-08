@@ -13,15 +13,7 @@ import { formatDate } from "../lib/format";
 import { useBranchFilter } from "../lib/useBranchFilter";
 import { queryKeys } from "../data/queryKeys";
 
-/// Dropdown next to the manifest breadcrumb to jump to another manifest
-/// in the same depot without going back to the app page. Lists official
-/// + tracked manifests, newest first. The caller decides what happens
-/// on selection via `onSelect` — typically staying on the current
-/// sub-page (file, diff) or jumping to the manifest overview.
-///
-/// `manifestLink` (optional) makes the label a real link back to the
-/// manifest overview — used on sub-pages where the breadcrumb should still
-/// navigate "up". A link (not a button) so ctrl/middle-click opens a new tab.
+/// Breadcrumb entry for the current manifest with a dropdown to switch to another one of the depot.
 export function ManifestSwitcher({
   label,
   appid,
@@ -43,13 +35,10 @@ export function ManifestSwitcher({
   appInfo: AppInfo | undefined;
   extras: ExtraManifestEntry[];
   statuses: ManifestStatusEntry[] | undefined;
-  /// Called when the user picks a manifest from the dropdown.
   onSelect: (manifestId: string, branch: string) => void;
-  /// Optional: warm the target's data when an entry is hovered/focused,
-  /// so the click lands on cached data instead of an empty load.
+  /// Called on hover and focus of an entry.
   onPrefetch?: (manifestId: string, branch: string) => void;
-  /// Optional: link target for the manifest overview (build with `linkOptions`).
-  /// Omit on the manifest page itself (the label is already the current page).
+  /// Makes the label a link to the manifest overview; omit on that page itself.
   manifestLink?: LinkComponentProps;
 }) {
   const [open, setOpen] = useState(false);
@@ -90,8 +79,6 @@ export function ManifestSwitcher({
     out.sort((a, b) => b.creationTime - a.creationTime || a.manifestId.localeCompare(b.manifestId));
     return out;
   }, [appInfo, extras, statuses, depotId]);
-  // Follow the shared branch filter, but always keep the current manifest
-  // visible so the dropdown still reflects where you are.
   const { hidden } = useBranchFilter(
     appid,
     manifests.map((m) => m.branch),
@@ -105,14 +92,9 @@ export function ManifestSwitcher({
       ),
     [manifests, hidden, currentManifestId, currentBranch],
   );
-  // Show the Unity game version instead of the raw manifest id when we can
-  // detect it — same `/game_info` query shape as elsewhere, so it's a cache
-  // hit. The current manifest is always fetched (it feeds the breadcrumb
-  // label); the rest only while the dropdown is open.
+  // The current manifest's version labels the breadcrumb; the others are only fetched while open.
   const gameInfoQueries = useQueries({
     queries: visible.map((m) => ({
-      // Branch omitted from the key on purpose — shared with the page +
-      // compare menu (see the gameInfo query above).
       queryKey: queryKeys.gameInfo(appid, depotId, m.manifestId),
       queryFn: () => fetchGameInfo(appid, depotId, m.manifestId, m.branch),
       enabled: open || (m.manifestId === currentManifestId && m.branch === currentBranch),
@@ -129,8 +111,6 @@ export function ManifestSwitcher({
     });
     return map;
   }, [visible, gameInfoQueries]);
-  // Prefer the detected game version in the breadcrumb, falling back to the
-  // date-or-"manifest" label the caller passed in.
   const displayLabel = versionByKey.get(`${currentManifestId}|${currentBranch}`) ?? label;
 
   if (visible.length <= 1) {

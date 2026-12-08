@@ -22,8 +22,6 @@ import { useBranchFilter } from "../../lib/useBranchFilter";
 import { queryKeys } from "../../data/queryKeys";
 import { useServerEvent } from "../../data/serverEvents";
 
-/// Per-status text color. Follows the diff conventions (added = new side
-/// emerald, removed = old side rose); neutral states stay muted.
 function statusClass(status: HistoryStatus): string {
   switch (status) {
     case "added":
@@ -52,15 +50,11 @@ export function HistoryView({
   previous: DepotManifest[];
   path: string;
   nodeId?: string;
-  /// Whether `previous` is complete (app info + tracked extras have
-  /// loaded). Until then the history query must not fire — it would
-  /// fetch with an incomplete manifest list and then again once the
-  /// list settles.
+  /// Whether `previous` is complete; querying earlier would fetch twice.
   inputsReady: boolean;
 }) {
   const [onlyChanged, setOnlyChanged] = useState(false);
-  // `previous` carries every branch a version is reachable through;
-  // a version participates in the walk while ANY of them is visible.
+  // A version stays in the history while any of its branches is visible.
   const branches = useMemo(
     () => [...new Set(previous.flatMap((manifest) => manifest.branches))].sort(),
     [previous],
@@ -91,8 +85,6 @@ export function HistoryView({
     (lastProgress.node_id ?? undefined) === nodeId
       ? lastProgress
       : null;
-  // Resolve the scoped node's label in the current tree — normally a
-  // cache hit, the file page already loaded this exact tree.
   const treeQuery = useQuery({
     queryKey: [
       "file-structured",
@@ -111,8 +103,7 @@ export function HistoryView({
   const entries = useMemo(() => historyQuery.data ?? [], [historyQuery.data]);
   const versions = useQueries({
     queries: entries.map((entry) => ({
-      // game_info is content-addressed (same gid → same info); key
-      // without the branch so the manifest page's cache entries apply.
+      // Keyed without the branch: game info depends only on the manifest.
       queryKey: queryKeys.gameInfo(appid, entry.depot_id, entry.manifest_id),
       queryFn: () => fetchGameInfo(appid, entry.depot_id, entry.manifest_id, entry.branch),
       staleTime: Infinity,
@@ -121,10 +112,7 @@ export function HistoryView({
   const visibleEntries = onlyChanged
     ? entries.filter((entry) => entry.status !== "unchanged" && entry.status !== "initial")
     : entries;
-  // Branch column only when the rows actually differ — a column of
-  // identical values is noise. The toolbar filter instead keys off the
-  // tracked set: it must stay reachable even while its own filter has
-  // removed the other branches from the current rows.
+  // The branch filter uses all tracked branches so it stays usable after filtering rows away.
   const entryBranches = new Set(entries.map((entry) => entry.branch));
   const showBranchColumn = entryBranches.size > 1;
   const showBranchFilter = branches.length > 1;
@@ -133,8 +121,6 @@ export function HistoryView({
     <section>
       <div className="mb-3 flex items-center gap-3">
         <div className="min-w-0 flex-1">
-          {/* The scoped object is the last leg of the address — file path
-              first, then the object inside it — not a separate chip row. */}
           <h1 className="font-mono text-sm break-all">
             {path}
             {nodeId && (
@@ -165,10 +151,7 @@ export function HistoryView({
             )}
           </h1>
         </div>
-        {/* Filters anchor to the header line's right edge, not to the
-            table: the table's width changes as rows are filtered, so
-            anything attached to it would shift under the cursor. The
-            match count rides along on the toggle that causes it. */}
+        {/* Anchored to the header, not the table, whose width changes while filtering. */}
         <div className="flex shrink-0 items-center gap-2">
           <label
             className="flex cursor-pointer items-center gap-1.5 rounded border border-slate-700 px-3 py-1.5 text-sm whitespace-nowrap text-slate-300 select-none hover:border-slate-600"
@@ -306,12 +289,8 @@ function findNode(node: StructuredNode, id: string): StructuredNode | undefined 
   return undefined;
 }
 
-/// One cell's link in a history row. Every cell of a row links to the
-/// same destination: changed/added entries open the pairwise diff
-/// against the previous manifest, everything else the file in that
-/// manifest. Secondary cells (`primary` unset) are unfocusable and
-/// hidden from screen readers so a row is a single tab stop
-/// (library-table pattern). The manifest id rides along as the tooltip.
+/// Link of one history cell: the diff to the previous version for changes, the file otherwise.
+// Only the primary cell is focusable, so a row is a single tab stop.
 function EntryLink({
   entry,
   appidParam,

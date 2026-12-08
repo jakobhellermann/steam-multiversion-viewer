@@ -97,7 +97,6 @@ Seen Date    Relative Date    ManifestID
   });
 
   test("ignores numbers that aren't manifest-id-shaped", () => {
-    // 5 digits, 21 digits, dates — none should be picked up.
     expect(parseSteamDbPaste("12345\n123456789012345678901\n2026-03-24 00:48:53")).toEqual([]);
   });
 
@@ -207,7 +206,7 @@ describe("parseSteamDbPaste — mixed input", () => {
       "-app 1030300 -depot 1030301 -manifest 4421626056705534276",
       "download_depot 1030300 1030301 468692862190470536",
       "4190027372378340804 public-beta",
-      // Duplicate of the first entry — should be skipped.
+      // Duplicate of the first entry.
       "-app 1030300 -depot 1030301 -manifest 4421626056705534276",
     ].join("\n");
     expect(parseSteamDbPaste(input)).toEqual([

@@ -14,6 +14,7 @@ import { formatBytes } from "../lib/format";
 import { queryKeys } from "../data/queryKeys";
 import { useServerEvent } from "../data/serverEvents";
 
+/// Exports a manifest's files into the configured export directory.
 export function ExportButton({
   appid,
   appName,
@@ -58,8 +59,7 @@ export function ExportButton({
     onSuccess: (s) => qc.setQueryData(queryKeys.exportStatus(), s),
   });
 
-  // The backend runs one export at a time, so the status is global — only
-  // treat it as ours when it names this manifest.
+  // The backend runs one export at a time; its status is only ours if it names this manifest.
   const isMine = (s: ExportStatus | null | undefined) =>
     s?.target?.app_id === appid &&
     s.target.depot_id === depotId &&
@@ -69,7 +69,7 @@ export function ExportButton({
   const current = running ? status.data : finished;
   const shown = isMine(current) ? current : null;
 
-  // A failure stays put — its message is the whole point.
+  // Failures stay so their message can be read.
   useEffect(() => {
     if (finished?.state !== "done" && finished?.state !== "cancelled") return;
     const t = window.setTimeout(() => setFinished(null), 3000);

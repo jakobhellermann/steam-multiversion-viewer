@@ -19,8 +19,8 @@ import { appInfoQuery, extraManifestsQuery, useAppManifestStatuses } from "../da
 import { queryKeys } from "../data/queryKeys";
 
 export const Route = createFileRoute("/apps/$appid/")({
-  // Not awaited: a hovered link starts the requests without ever holding up the navigation.
-  // Statuses are left out, since for an unopened app they download every manifest.
+  // Not awaited, so preloading never delays navigation. Statuses are left out: for an
+  // unopened app they download every manifest.
   loader: ({ context: { queryClient }, params }) => {
     const appid = Number(params.appid);
     void queryClient.prefetchQuery(appInfoQuery(appid));
@@ -32,9 +32,7 @@ export const Route = createFileRoute("/apps/$appid/")({
 function AppDetail() {
   const { appid: appidParam } = Route.useParams();
   const appid = Number(appidParam);
-  // Statuses are a snapshot per session (global staleTime: Infinity): missing bytes drift
-  // while downloads run, but the drawer shows live truth during a run and the numbers are
-  // decision data, not progress.
+  // Statuses are not refetched during downloads; the downloads drawer shows progress.
   const {
     appInfo: query,
     extras: extraQuery,
@@ -81,9 +79,6 @@ function AppDetailBody({
   for (const s of statuses ?? []) {
     statusByKey.set(`${s.depot_id}/${s.manifest_id}`, s);
   }
-  // Branch names that actually occur across depots + extras, in
-  // info.branches order first (public usually leads), then any extra
-  // ones. This is the togglable set in the Depots filter below.
   const allBranches = useMemo(() => {
     const ordered: string[] = [];
     const seen = new Set<string>();
@@ -98,10 +93,7 @@ function AppDetailBody({
     for (const e of extras) add(e.branch ?? "public");
     return ordered;
   }, [info, extras]);
-  // Branch filter, shared with the compare menu (persisted per appid) and
-  // defaulting to public-only. Filtering rows changes the depot list
-  // height, so pin the Depots header (where the filter button lives) on
-  // every change to keep the viewport from jumping.
+  // Filtering changes the list height; pinning the header keeps the filter button under the cursor.
   const depotsHeaderRef = useRef<HTMLDivElement>(null);
   const {
     hidden: hiddenBranches,
@@ -114,8 +106,7 @@ function AppDetailBody({
   for (const b of info.branches) {
     if (b.description) branchDescriptions.set(b.name, b.description);
   }
-  // Re-honor the URL hash once the depot cards are in the DOM — on first
-  // navigation the browser tries to scroll before our data has loaded.
+  // The browser's own hash scroll runs before the depots have loaded.
   useEffect(() => {
     const hash = window.location.hash.slice(1);
     if (!hash) return;
@@ -164,8 +155,7 @@ function AppDetailBody({
         {info.branches.length === 0 ? (
           <p className="text-sm text-slate-500">No branches.</p>
         ) : (
-          // Rows scroll in their own area below the head, so the head needs no background
-          // (an opaque one would sit badly on the mica backdrop).
+          // Rows scroll below the head, so it needs no opaque background over the mica backdrop.
           <div
             role="table"
             className="grid grid-cols-[minmax(8rem,max-content)_max-content_max-content_minmax(0,1fr)] text-left text-sm"
@@ -295,12 +285,9 @@ function DepotCard({
         app {depot.from_app_id}
       </Link>
     ) : null;
-  // A depot with manifests upstream but all of them filtered out renders
-  // an empty body — don't draw the header's bottom border then.
   const showNoManifestsMsg = depot.manifests.length === 0 && !sharedFromLink;
   const hasBody = visibleManifests.length > 0 || showNoManifestsMsg || visibleExtras.length > 0;
-  // Extras only make sense for depots whose content lives here; shared
-  // depots belong to another app entirely.
+  // Shared depots belong to another app.
   const canTrackExtras = depot.from_app_id == null;
   return (
     <div
@@ -343,9 +330,7 @@ function DepotCard({
             <div className="px-4 py-1.5 text-right font-semibold">Missing</div>
           </div>
           {(() => {
-            // Two branches often point at the same manifest gid (public ==
-            // public-beta when no beta is active). Mute the second+ occurrence
-            // so the duplicate doesn't draw the eye.
+            // Branches often share a manifest, e.g. public-beta while no beta runs.
             const seenManifests = new Set<string>();
             return visibleManifests.map((m) => {
               const status = statuses.get(`${depot.depot_id}/${m.manifest_id}`);
@@ -402,20 +387,14 @@ function ExtrasSection({
   statuses: Map<string, ManifestStatusEntry>;
 }) {
   const queryClient = useQueryClient();
-  // Persist the open/closed state across navigation. Without this the
-  // user clicks into a manifest, comes back, and the "Additional
-  // manifests" dropdown they had open is collapsed again. Hydrate from
-  // the query cache on mount, write through on every toggle so the
-  // next mount sees the latest value.
+  // Kept in the query cache so the state survives navigating away and back.
   const expandedKey = useMemo(() => ["extras-expanded", appid, depotId] as const, [appid, depotId]);
   const [expanded, setExpandedLocal] = useState<boolean>(
     () => queryClient.getQueryData<boolean>(expandedKey) ?? false,
   );
   const headerRef = useRef<HTMLDivElement>(null);
   const toggle = () => {
-    // Only collapse shrinks the page — that's the case where scrollY
-    // gets yanked, so only run pinScroll then. We measure now, before
-    // React updates the DOM, and restore once the new layout is in.
+    // Only collapsing shrinks the page and moves the scroll position; measure before the DOM update.
     const restore = expanded ? pinScroll(headerRef.current) : null;
     const next = !expanded;
     setExpandedLocal(next);
@@ -509,19 +488,16 @@ function ManifestRow({
   const linkProps = {
     to: "/apps/$appid/depots/$depotId/manifests/$manifestId",
     params: { appid: String(appid), depotId: String(depotId), manifestId: m.manifest_id },
-    // Drop ?branch=public from the URL — it's the default everywhere.
     search: { branch: m.branch === "public" ? undefined : m.branch },
     draggable: false,
     onClick: (e: React.MouseEvent) => {
-      // Don't navigate if the click ended a drag-to-select.
+      // The click ended a text selection.
       if (window.getSelection()?.toString()) {
         e.preventDefault();
       }
     },
   } as const;
   const cell = "px-4 py-1.5";
-  // Mute repeat occurrences of the same manifest_id within a depot
-  // (e.g. public and public-beta share a gid when no beta is active).
   const rowMute = duplicate ? "opacity-50" : "";
   return (
     <div
@@ -666,8 +642,7 @@ function ImportExtrasModal({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
-    // When the user comes back from another tab (where they copied
-    // text), put focus back on the textarea so ctrl-v lands.
+    // Returning from copying in another tab, ctrl-v should land in the textarea.
     const onWindowFocus = () => textareaRef.current?.focus();
     document.addEventListener("keydown", onKey);
     window.addEventListener("focus", onWindowFocus);
@@ -677,15 +652,8 @@ function ImportExtrasModal({
     };
   }, [onClose]);
   const parsed = useMemo(() => parseSteamDbPaste(text), [text]);
-  // The paste carries SteamDB's "sign in to view more" gate → the history
-  // was truncated to the most recent rows. Warn so the user logs in and
-  // re-copies instead of importing a partial list.
   const signInGated = useMemo(() => steamDbSignInGated(text), [text]);
-  // Identity = manifest_id + branch. We treat a parsed entry as a
-  // duplicate iff the same (manifest_id, branch) already exists on this
-  // depot — either as an official manifest or a tracked extra. Same
-  // manifest_id on a *different* branch is still worth adding (it's a
-  // new (gid, branch) tuple).
+  // A manifest is identified per branch, so the same manifest on another branch is new.
   const existingKeys = useMemo(() => {
     const s = new Set<string>();
     for (const m of officialManifests) s.add(`${m.manifest_id}|${m.branch}`);
@@ -694,9 +662,7 @@ function ImportExtrasModal({
     }
     return s;
   }, [existing, officialManifests, depotId]);
-  // depotdownloader / download_depot lines carry their own app_id and
-  // depot_id; reject ones that reference a different depot so we don't
-  // silently file them under the wrong card.
+  // DepotDownloader and download_depot lines name their own app and depot.
   const matchesDepot = (p: ParsedExtra) =>
     (p.app_id == null || p.app_id === appid) && (p.depot_id == null || p.depot_id === depotId);
   const eligible = parsed.filter(matchesDepot);
@@ -705,10 +671,7 @@ function ImportExtrasModal({
   const newOnly = eligible.filter((p) => !isExisting(p));
   const save = useMutation({
     mutationFn: async () => {
-      // Replace-all endpoint: union of existing + new for this depot,
-      // keeping other depots' entries untouched. Identity is
-      // (manifest_id, branch) so same gid on a different branch can
-      // still be added.
+      // The endpoint replaces the whole list, including other depots' entries.
       const otherDepots = existing.filter((e) => e.depot_id !== depotId);
       const sameDepot = existing.filter((e) => e.depot_id === depotId);
       const seen = new Set(sameDepot.map((e) => `${e.manifest_id}|${e.branch ?? "public"}`));
@@ -884,7 +847,6 @@ function ImportExtrasModal({
   );
 }
 
-// Total compressed download size
 function DownloadCell({
   status,
   appinfoDownloadSize,

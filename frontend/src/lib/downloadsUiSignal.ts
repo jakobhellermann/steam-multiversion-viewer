@@ -1,16 +1,7 @@
 // TODO(ai-review): review for style and correctness
 
-/// Tiny pub/sub flag for "show the downloads drawer immediately on the
-/// next active stats burst". Default behavior is to delay the drawer by
-/// ~2s so a quick file open that finishes fast never flashes the UI.
-/// "Download all" buttons set this before kicking off the mutation so
-/// the drawer pops up right away as the user expects.
-///
-/// The flag is consumed (cleared) the first time the drawer goes
-/// active. It also auto-expires after SIGNAL_TTL_MS in case the click
-/// produced no work at all (e.g. everything was already cached) — we
-/// don't want that stale flag to short-circuit the delay on the next
-/// implicit fetch the user does.
+/// Lets an explicit download skip the downloads drawer's show delay.
+/// Expires so a click that queued nothing can't skip the delay of a later implicit fetch.
 
 const SIGNAL_TTL_MS = 5000;
 

@@ -9,7 +9,6 @@ import {
 } from "./StructuredView";
 import type { StructuredNode } from "../../data/api";
 
-// Minimal node — only the fields the nav logic reads.
 function node(id: string, children: StructuredNode[] = []): StructuredNode {
   return { id, label: id, children };
 }
@@ -40,14 +39,11 @@ function leafSiblingsState(focusedIdx: number, expandedRoot = true): TreeNavStat
 
 describe("treeKeyAction ArrowRight", () => {
   test("on a leaf with a following sibling, focuses the next sibling", () => {
-    // Focus A (idx 1), a leaf. There's nothing to expand, so right-arrow
-    // should jump to its next sibling B instead of being a no-op.
     const action = treeKeyAction("ArrowRight", leafSiblingsState(1));
     expect(action).toEqual({ type: "focus", id: "B" });
   });
 
   test("on the last leaf sibling, does nothing", () => {
-    // Focus B (idx 2), the last sibling — no next sibling to jump to.
     const action = treeKeyAction("ArrowRight", leafSiblingsState(2));
     expect(action).toBeNull();
   });
@@ -69,9 +65,6 @@ describe("treeKeyAction ArrowRight", () => {
     //   ├─ A   (leaf)            <- focus here
     //   └─ B   (expanded)
     //      └─ B1 (leaf)
-    // ArrowRight on A must land on B (its sibling), skipping nothing
-    // since B is the very next row — but the guard must still treat B's
-    // child B1 as out of the sibling group.
     const b1 = node("B1");
     const b = node("B", [b1]);
     const a = node("A");
@@ -94,7 +87,7 @@ describe("treeKeyAction ArrowRight", () => {
     };
     expect(treeKeyAction("ArrowRight", state)).toEqual({ type: "focus", id: "B" });
 
-    // And ArrowRight on the deepest leaf B1 (idx 3) has no later sibling.
+    // B1 (idx 3) has no later sibling.
     expect(treeKeyAction("ArrowRight", { ...state, focusedIdx: 3 })).toBeNull();
   });
 
@@ -105,8 +98,6 @@ describe("treeKeyAction ArrowRight", () => {
     //   │  └─ A1
     //   │     └─ A2  (leaf, last child all the way up)  <- focus here
     //   └─ B
-    // ArrowRight on A2 has no sibling of its own, but B is the next row
-    // that isn't a descendant of A2 — focus should jump there.
     const a2 = node("A2");
     const a1 = node("A1", [a2]);
     const a = node("A", [a1]);
@@ -149,8 +140,6 @@ describe("singleChildExpandChain", () => {
   test("unfolds a single-child run and stops at the branch node", () => {
     // HutongGames ─ PlayMaker ─┬ Actions
     //                          └ Fsm
-    // Clicking HutongGames opens HutongGames + PlayMaker (the branch),
-    // but not Actions/Fsm.
     const root = node("ns:HutongGames", [
       node("ns:HutongGames.PlayMaker", [node("type:Actions"), node("type:Fsm")]),
     ]);
@@ -173,8 +162,6 @@ describe("singleChildExpandChain", () => {
   });
 
   test("hidden children don't count toward the single-child run", () => {
-    // A's only visible child is B; B has two children but one is hidden,
-    // so B looks single-child and the run continues into the visible one.
     const root = node("ns:A", [node("ns:A.B", [node("type:Visible"), node("type:Hidden")])]);
     const visible = new Set(["ns:A", "ns:A.B", "type:Visible"]);
     expect(singleChildExpandChain("ns:A", index(root), (id) => visible.has(id))).toEqual([

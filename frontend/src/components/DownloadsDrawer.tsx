@@ -5,20 +5,13 @@ import { consumeShowImmediately } from "../lib/downloadsUiSignal";
 import { useServerEvent } from "../data/serverEvents";
 import { formatBytes } from "../lib/format";
 
-/// Live download progress panel, anchored top-right. Visible whenever
-/// stats.chunks_total > 0; dismissed by clicking outside (only when
-/// idle) or via the cancel/× button. There is no collapsed state — the
-/// whole thing is small enough to leave open.
+/// Chunk download progress panel.
 export function DownloadsDrawer() {
   const [stats, setStats] = useState<DownloadStats | null>(null);
-  // Sliding window of (timestamp, bytes_completed) samples. Rate is
-  // computed as the slope across the window — smooth in the face of
-  // bursty chunk completions and decays toward 0 if the queue stalls.
+  // Rate is the slope over a sliding window, which smooths bursty chunk completions.
   const samples = useRef<{ ts: number; bytes: number }[]>([]);
   const RATE_WINDOW_MS = 3000;
   const [rate, setRate] = useState(0);
-  // Anchor for the overall (start-to-finish) average rate. Captured the
-  // first time we see bytes_completed > 0 and zeroed when stats reset.
   const runStart = useRef<{ ts: number; bytes: number } | null>(null);
   const [overallRate, setOverallRate] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -26,11 +19,7 @@ export function DownloadsDrawer() {
   const activeNow =
     stats != null && stats.chunks_completed + stats.chunks_failed < stats.chunks_total;
 
-  // Delay showing the drawer for "implicit" downloads (e.g. opening a
-  // file triggers a chunk fetch behind the scenes). If the download
-  // finishes in under VISIBLE_DELAY_MS we never flash the UI. Explicit
-  // "Download all" callsites set markShowImmediately() so the drawer
-  // appears right away.
+  // Implicit downloads (e.g. opening a file) only show the drawer once they outlast VISIBLE_DELAY_MS.
   const VISIBLE_DELAY_MS = 2000;
   const [visible, setVisible] = useState(false);
   const activeStartedAt = useRef<number | null>(null);
@@ -58,11 +47,7 @@ export function DownloadsDrawer() {
     return () => window.clearTimeout(t);
   }, [stats, activeNow, visible]);
 
-  // Auto-dismiss once nothing new has happened for a few seconds. We
-  // store the timestamp at which the panel went idle so the progress bar
-  // below the panel can render a smooth countdown without a separate
-  // ticker. Once the countdown elapses we trigger the exit animation,
-  // then call cancelDownloads() to clear backend state on the next tick.
+  // idleSince is a timestamp so the countdown bar can animate without a ticker.
   const IDLE_TIMEOUT_MS = 2000;
   const EXIT_DURATION_MS = 250;
   const [idleSince, setIdleSince] = useState<number | null>(null);
@@ -95,9 +80,7 @@ export function DownloadsDrawer() {
     }, EXIT_DURATION_MS);
     return () => window.clearTimeout(t);
   }, [exiting]);
-  // Click outside (when settled) dismisses the panel entirely by
-  // resetting backend stats. Active downloads ignore this so live
-  // progress + cancel UI persist as the user clicks around the app.
+  // Dismissing means resetting the backend stats, so only a settled panel closes on click outside.
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
       if (activeNow) return;
@@ -115,8 +98,7 @@ export function DownloadsDrawer() {
     const s = data as DownloadStats;
     setStats(s);
     const now = performance.now();
-    // Drop the buffer on reset (cancel zeroes bytes_completed); a
-    // shrinking value would otherwise produce a negative slope.
+    // Cancel zeroes bytes_completed; a shrinking value would give a negative slope.
     if (
       samples.current.length > 0 &&
       s.bytes_completed < samples.current[samples.current.length - 1].bytes
@@ -138,9 +120,6 @@ export function DownloadsDrawer() {
         setRate(Math.max(0, (last.bytes - first.bytes) / dt));
       }
     }
-    // Capture the run anchor as early as possible — when bytes_total
-    // is first known. We anchor at the current bytes_completed (often
-    // 0) so the rate represents *this* run only, not a previous one.
     if (runStart.current == null && s.bytes_total > 0) {
       runStart.current = { ts: now, bytes: s.bytes_completed };
     }
@@ -151,10 +130,7 @@ export function DownloadsDrawer() {
         setOverallRate(delivered / dt);
       }
     }
-    // Tiny downloads finish in a single SSE frame; the anchor's `ts`
-    // ends up == now, so the divide above sees dt≈0. Fall back to
-    // bytes_total / something visible — the user is rarely interested
-    // in sub-second precision here.
+    // Downloads finishing within one SSE frame have dt≈0; clamp it.
     const finished = s.chunks_completed + s.chunks_failed === s.chunks_total;
     if (finished && runStart.current != null) {
       const dt = (now - runStart.current.ts) / 1000;
@@ -162,12 +138,7 @@ export function DownloadsDrawer() {
         setOverallRate(s.bytes_completed / Math.max(dt, 0.1));
       }
     }
-    // Chunk-store events deliberately do NOT invalidate page queries
-    // (`file-view`, `manifest-statuses`): those are snapshots per
-    // visit. SSE-driven invalidation here used to sustain a loop —
-    // a manifest the CDN refuses fails on every status request, the
-    // failure bumped chunks_failed, the invalidation refetched the
-    // status, which re-opened (and re-failed) the manifest.
+    // Don't invalidate page queries here: a manifest the CDN refuses would refetch and fail in a loop.
   });
 
   if (!stats || stats.chunks_total === 0) return null;

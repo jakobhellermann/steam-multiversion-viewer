@@ -1,41 +1,27 @@
 // TODO(ai-review): review for style and correctness
 import type { ManifestDiffEntry, ManifestFile } from "../data/api";
 
-/// One node in the tree built from the flat manifest file list. `file` is
-/// set on leaves (files); for directories it stays null. `children` is
-/// keyed by name segment (sorted on flatten, not here).
+/// Directory tree of a manifest's files. `file` is null for directories.
 export type TreeNode = {
   name: string;
   path: string;
   children: Map<string, TreeNode>;
   file: ManifestFile | null;
-  /// Leaf that exists only in the compare targets: `file` is
-  /// synthesized from the target side.
+  /// Only in the compare target; `file` is taken from there.
   removed: boolean;
-  // Aggregate size of all leaves under this node — including the file
-  // itself for leaves and `removed` leaves. Computed during build/merge.
   size: number;
-  // Number of file leaves under this node (1 if this node is itself a
-  // file), including `removed` leaves.
   fileCount: number;
 };
 
-// Sentinel for "file has no extension". Has to be non-empty (and not a
-// plausible real extension) so URL serialization round-trips it — the
-// previous "" got dropped by `split(",").filter(Boolean)` and the UI
-// chip became unselectable as a result.
+// Non-empty so it survives the URL's `split(",").filter(Boolean)`.
 export const NO_EXT = "__none__";
 
 export function fileExtension(path: string): string {
-  // Only look at the last segment so a "." in a dir name doesn't count.
   const slash = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
   const name = slash >= 0 ? path.slice(slash + 1) : path;
-  // Unity serialized scenes (`level0`, `level42`, …) have no extension
-  // by convention but conceptually share a type. Bucket them as `level`
-  // so the extension filter treats them as a group.
+  // Unity scenes (`level0`, `level42`) have no extension.
   if (/^level\d+$/.test(name)) return "level";
-  // Strip trailing version suffixes (libfoo.so.1, libfoo.so.1.2) before
-  // picking the extension so versioned shared libs bucket as "so".
+  // libfoo.so.1.2 → "so"
   const stripped = name.replace(/(?:\.\d+)+$/, "");
   const dot = stripped.lastIndexOf(".");
   if (dot <= 0) return NO_EXT;
@@ -75,7 +61,6 @@ export function buildTree(files: ManifestFile[]): TreeNode {
       node = child;
     }
   }
-  // Aggregate size + fileCount bottom-up.
   const visit = (n: TreeNode) => {
     if (n.file) {
       n.size = n.file.size;
@@ -92,9 +77,7 @@ export function buildTree(files: ManifestFile[]): TreeNode {
   return root;
 }
 
-/// Merge `removed` diff rows into a base-manifest tree as target-only
-/// leaves: existing dir nodes are reused, missing ones created, so a
-/// directory the base manifest lacks becomes visible.
+/// Adds files that only exist in the compare target as `removed` leaves.
 export function mergeRemovedFiles(root: TreeNode, removed: ManifestDiffEntry[]): void {
   for (const entry of removed) {
     const parts = entry.path.split("/");
@@ -143,12 +126,8 @@ export type FlatRow = {
   hasChildren: boolean;
 };
 
-/// Walks the tree producing visible rows. Two modes:
-/// - No search (`matches == null`): dirs are expanded iff they're in
-///   `expanded`. Default collapsed.
-/// - Search (`matches != null`): only nodes leading to a match are returned,
-///   dirs along match paths are expanded by default, but `collapsed` (an
-///   explicit user collapse during search) opts out per-path.
+/// Visible rows of the tree. While searching, only paths to `matches` are
+/// shown and expanded unless in `collapsed`.
 export function flattenTree(
   root: TreeNode,
   expanded: Set<string>,
@@ -156,9 +135,7 @@ export function flattenTree(
   matches: Set<string> | null,
 ): FlatRow[] {
   const out: FlatRow[] = [];
-  // Auto-expand chains: a dir with exactly one child-dir as its only
-  // entry opens that child along with itself. The `collapsed` set lets
-  // the user opt out of auto-expansion for a specific path.
+  // A directory whose only entry is a directory opens it too.
   const walk = (node: TreeNode, depth: number, autoExpand: boolean) => {
     const isRoot = depth < 0;
     const hasChildren = node.children.size > 0;
@@ -166,8 +143,7 @@ export function flattenTree(
       const ad = a.file == null;
       const bd = b.file == null;
       if (ad !== bd) return ad ? -1 : 1;
-      // Numeric-aware so `level24` sorts before `level231` instead of
-      // lexicographically after it.
+      // `level24` before `level231`
       return a.name.localeCompare(b.name, undefined, { numeric: true });
     });
 
@@ -191,9 +167,6 @@ export function flattenTree(
   return out;
 }
 
-/// True iff `node` is a match itself or has any descendant in `matches`.
-/// Walking each subtree is cheap because `matches` is the filtered file
-/// set; we walk paths that are already known to land somewhere useful.
 export function nodeContainsMatch(node: TreeNode, matches: Set<string>): boolean {
   if (node.file && matches.has(node.path)) return true;
   for (const c of node.children.values()) {

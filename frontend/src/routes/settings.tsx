@@ -57,8 +57,7 @@ function VibrancySection({ config, onSaved }: { config: Config; onSaved: () => v
     onSuccess: onSaved,
   });
 
-  // Turning the backdrop on can't happen mid-session — the window's transparency
-  // is fixed at creation — so switching in/out of "none" needs a restart.
+  // Window transparency is fixed at creation, so turning the backdrop on needs a restart.
   const needsRestart = effect !== "none" && !vibrancyActive();
 
   function changeEffect(next: VibrancyEffect) {

@@ -1,8 +1,7 @@
 // TODO(ai-review): review for style and correctness
 import { useEffect, useRef } from "react";
 
-/// Inline audio/video player. Focuses itself so space toggles play
-/// instead of scrolling the page.
+/// Inline audio/video player. Autofocused so space toggles playback.
 export function MediaPlayer({ kind, src }: { kind: "audio" | "video"; src: string }) {
   const ref = useRef<HTMLMediaElement>(null);
   useEffect(() => {

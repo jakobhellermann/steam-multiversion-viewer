@@ -1,33 +1,16 @@
 // TODO(ai-review): review for style and correctness
 //
-// Wire-format markers shared with the backend's `unity::markers`
-// module. The backend emits each marker as a JSON string
+// Markers the backend's `unity::markers` emits as JSON strings
+// `"__MARK__<type>␞<payload>"` inside the object dump, rendered here
+// after shiki:
 //
-//   __MARK__<type>␞<payload>
-//
-// inside the pretty-printed object dump. One regex on the post-shiki
-// HTML matches every marker, then `renderMarker` dispatches on the
-// type tag.
-//
-// Adding a new marker means three places: a type tag + format helper
-// on the backend, an arm in the dump walker, and a matching case in
-// `renderMarker` below.
-//
-// Currently shipped markers:
-//
-// - `pptr` — `__MARK__pptr␞<ref>␞<target>␞<type>␞<file>` (Unity PPtr).
-//   Inside a structured-diff content body both sides emit byte-equal
-//   markers — the per-side routing is taken from the unified-diff
-//   `+`/`-` gutter, not baked into the marker shape.
-// - `classref` — `__MARK__classref␞<ref>␞<name>␞<file>` (a managed
-//   class reference, e.g. a MonoScript's `m_ClassName` linking into the
-//   decompiled `Managed/<Assembly>.dll`; `<ref>` is a `type:<FQN>` hash
-//   the dll structured-view jumps to). Always an external link, so it
-//   reuses the pptr renderer's file→`?path=` / ref→`#hash` plumbing but
-//   carries no pptr `(type)` suffix.
-// - `color` — `__MARK__color␞#rrggbbaa` (rgba color).
-// - `enum` — `__MARK__enum␞<label>␞<value>␞<ref>␞<file>` (enum field,
-//   `<label>` empty without a matching literal).
+// - `pptr`: `<ref>␞<target>␞<type>␞<file>` (Unity PPtr)
+// - `classref`: `<ref>␞<name>␞<file>`, `<ref>` is a `type:<FQN>` hash
+//   into the decompiled assembly
+// - `color`: `#rrggbbaa`
+// - `enum`: `<label>␞<value>␞<ref>␞<file>`, `<label>` empty without a
+//   matching literal
+// - `shape`: polygons `|`-joined, points `;`-joined, each `x,y`
 
 import type { TextLink } from "../../data/api";
 import { type CodeLink, escHTML } from "../../lib/syntax";
@@ -35,50 +18,28 @@ import type { FileLocator } from "./types";
 
 const MARK_PREFIX = "__MARK__";
 const MARK_SEP = "␞";
-// `[^"]*` for the payload is enough because JSON strings can't contain
-// raw `"` (it'd close the string) and `␞` is JSON-stringify-stable —
-// shiki keeps the whole marker inside one string token.
+// `[^"]*` suffices: a JSON string can't contain a raw `"`.
 const MARKER_RE = new RegExp(`"${MARK_PREFIX}([a-z]+)${MARK_SEP}([^"]*)"`, "g");
 
-/// Compose a post-shiki HTML rewrite that swaps each marker for its
-/// rendered HTML. Unknown types pass through untouched so a backend
-/// that ships a marker before the frontend understands it doesn't
-/// crash the page.
-///
-/// `isLocalRefInTree` decides whether a same-file pptr ref is a real
-/// jump target (rendered as a link) or a dead one (rendered as plain
-/// text). The backend filters most dead refs (self-transforms, etc)
-/// but some — like Transform refs on components when the tree only
-/// lists GameObjects — still come through with the marker shape.
+/// Post-shiki HTML rewrite that replaces markers with their rendering.
 export function makePostProcess(
   locator: FileLocator,
   isLocalRefInTree: (ref: string) => boolean,
-  /// Diff side to tag local refs with. Set for a one-sided diff body
-  /// (an added/removed node has no `+`/`-` gutter to read the side off,
-  /// so the whole body belongs to one side). `undefined` in the
-  /// single-file view, where refs carry no side.
+  /// Set for a one-sided diff body, which has no `+`/`-` gutter to read the side from.
   side?: "base" | "target",
 ): (html: string) => string {
   const renderers = makeRenderers(locator, isLocalRefInTree, side);
   return (html) => applyMarkers(html, renderers);
 }
 
-/// Diff variant: pptr links on a removed (`-`) line resolve against the
-/// `target` manifest, everything else (added `+`, context, headers)
-/// against `base`. Both diff sides emit byte-equal markers — an
-/// unchanged ref must not show up as a change — so the side isn't in
-/// the marker; we recover it per line from the unified-diff gutter.
-/// Handles both shiki HTML (markup stripped to find the gutter) and the
-/// plain pre-shiki fallback.
+/// Diff variant: links on `-` lines resolve against `target`, all others
+/// against `base`. Markers carry no side, so an unchanged ref doesn't
+/// diff; the side comes from the gutter.
 export function makeDiffPostProcess(
   base: FileLocator,
   target: FileLocator,
   isLocalRefInTree: (ref: string) => boolean,
 ): (html: string) => string {
-  // Tag local refs with the side they were dumped from. A bare `obj:N`
-  // is ambiguous when base and target reuse a path id for different
-  // objects; the side lets the tree resolve to the right node id
-  // (`base:`/`target:`/`mod:`) instead of guessing.
   const renderBase = makeRenderers(base, isLocalRefInTree, "base");
   const renderTarget = makeRenderers(target, isLocalRefInTree, "target");
   return (html) =>
@@ -88,9 +49,6 @@ export function makeDiffPostProcess(
       .join("\n");
 }
 
-/// The per-locator renderers a marker can dispatch to. Bundled so both
-/// the single-side and diff post-processors thread the same set through
-/// `applyMarkers`. `color` needs no locator so it stays a free function.
 type Renderers = {
   pptr: (payload: string) => string;
   classref: (payload: string) => string;
@@ -100,8 +58,6 @@ type Renderers = {
 function makeRenderers(
   locator: FileLocator,
   isLocalRefInTree: (ref: string) => boolean,
-  /// Diff side this set renders for. Set only by the diff post-processor;
-  /// `undefined` in the single-file view, where refs need no side.
   side?: "base" | "target",
 ): Renderers {
   return {
@@ -111,9 +67,7 @@ function makeRenderers(
   };
 }
 
-/// Glue the diff side into a local ref so it matches a side-prefixed
-/// tree node id. The side goes on the inner part, after any bundle
-/// `archive:<entry>/` prefix: `archive:X/obj:5` → `archive:X/base:obj:5`.
+/// `archive:X/obj:5` → `archive:X/base:obj:5`.
 function withSide(ref: string, side: "base" | "target" | undefined): string {
   if (!side) return ref;
   if (ref.startsWith("archive:")) {
@@ -142,10 +96,7 @@ function applyMarkers(html: string, renderers: Renderers): string {
   });
 }
 
-/// A rendered diff line is a removal when its first visible character —
-/// past any markup shiki opened the line with — is `-`. Only the
-/// leading tags are skipped, so this stays cheap on long, span-heavy
-/// lines instead of stripping the whole line to read one char.
+/// First visible character after shiki's leading tags is `-`.
 const REMOVAL_LINE_RE = /^(?:<[^>]*>)*-/;
 function isRemovalLine(lineHtml: string): boolean {
   return REMOVAL_LINE_RE.test(lineHtml);
@@ -188,8 +139,6 @@ export function makeCodeLinks(
   });
 }
 
-/// Build the `…/file?path=<depotPath>` href (plus the non-public
-/// `&branch=` param) for one locator.
 export function makeFileHref(locator: FileLocator): (depotPath: string) => string {
   const branchParam =
     locator.branch === "public" ? "" : `&branch=${encodeURIComponent(locator.branch)}`;
@@ -197,11 +146,6 @@ export function makeFileHref(locator: FileLocator): (depotPath: string) => strin
     `/apps/${locator.appid}/depots/${locator.depotId}/manifests/${locator.manifestId}/file?path=${encodeURIComponent(depotPath)}${branchParam}`;
 }
 
-/// A `classref` link: always external (it points into a decompiled
-/// assembly), so it goes straight through the file-href + `#type:<FQN>`
-/// hash plumbing. The click handler keys off `data-pptr-file="1"` to
-/// route external links through tanstack-router, same as an external
-/// pptr — no separate handler needed.
 function makeClassrefRenderer(locator: FileLocator): (payload: string) => string {
   const fileHref = makeFileHref(locator);
   return (payload: string): string => {
@@ -215,7 +159,6 @@ function makeClassrefRenderer(locator: FileLocator): (payload: string) => string
   };
 }
 
-/// Literal links to the enum type, value in grey. Without a literal: the value in amber.
 function makeEnumRenderer(locator: FileLocator): (payload: string) => string {
   const fileHref = makeFileHref(locator);
   return (payload: string): string => {
@@ -236,27 +179,16 @@ function makePptrRenderer(
   side?: "base" | "target",
 ) {
   const fileHref = makeFileHref(locator);
-  // Only show the file's basename in the link label — the full depot
-  // path (the `<Game>_Data/StreamingAssets/aa/StandaloneWindows64/…`
-  // mouthful for addressables bundles) belongs in the `href` hover,
-  // not on screen for every pptr in the dump.
   const shortFileLabel = (depotPath: string) => {
     const slash = depotPath.lastIndexOf("/");
     return slash >= 0 ? depotPath.slice(slash + 1) : depotPath;
   };
   return (payload: string): string => {
     const [ref = "", target = "", type = "", file = ""] = payload.split(MARK_SEP);
-    // Fully-empty payload = null pptr that landed in a map-key
-    // position. Render as plain `null` to avoid a stray "()".
+    // A null pptr in map-key position.
     if (!ref && !target && !type && !file) {
       return '<span class="text-slate-500">null</span>';
     }
-    // Label shape:
-    //  - local refs: just the target name (the row in the tree they
-    //    point at carries everything else).
-    //  - external refs: `<file>: <name>` when the backend resolved a
-    //    real `m_Name`; `<file> #<pathid>` otherwise. Either way the
-    //    file is what makes the reference unambiguous.
     const ty = escHTML(type);
     const pathIdHint = (() => {
       const m = /^obj:(\d+)$/.exec(ref);
@@ -280,17 +212,11 @@ function makePptrRenderer(
     if (!ref) {
       return `<span class="text-slate-400">${label}</span>${suffix}`;
     }
-    // Same-file refs to objects the tree doesn't list (e.g. Transform
-    // components when the tree only carries GameObjects) have no jump
-    // target — render plain so the user doesn't chase a dead click.
+    // E.g. Transform refs while the tree only lists GameObjects.
     if (!file && !isLocalRefInTree(ref)) {
       return `<span class="text-slate-400">${label}</span>${suffix}`;
     }
-    // Both local and external refs get a real `href` so browsers show
-    // the target on hover and middle-/ctrl-click opens a new tab. The
-    // click handler tells them apart via `data-pptr-file`: same-file
-    // refs go through the in-page hash logic, external refs through
-    // tanstack-router.
+    // The click handler routes `data-pptr-file` links through the router.
     const localRef = escHTML(withSide(ref, side));
     const linkAttrs = file
       ? `href="${escHTML(fileHref(file))}#${escHTML(ref)}" data-pptr-ref="${escHTML(ref)}" data-pptr-file="1"`
@@ -300,20 +226,16 @@ function makePptrRenderer(
 }
 
 function renderColor(payload: string): string {
-  // The backend constrains the payload to `#` + 8 lower-case hex
-  // chars; bail out on anything else so a malformed marker can't
-  // smuggle attribute-breaking characters into the inline style.
+  // Guards the inline style against injection.
   if (!/^#[0-9a-f]{8}$/.test(payload)) {
     return `<span class="text-slate-400">${escHTML(payload)}</span>`;
   }
   return `<span class="inline-block h-[0.9em] w-[0.9em] mr-1 rounded-sm border border-slate-700/60" style="background-color: ${payload}; vertical-align: -0.08em"></span><span class="text-slate-300">${payload}</span>`;
 }
 
-/// Render a `shape` marker (a sprite's 2D physics outline) as a small
-/// inline SVG. Payload: polygons `|`-joined, points `;`-joined, each
-/// `x,y`. We reject anything outside that numeric grammar so a
-/// malformed marker can't inject markup into the SVG.
+/// A sprite's physics outline as inline SVG.
 function renderShape(payload: string): string {
+  // Guards the SVG markup against injection.
   if (!/^[-0-9.,;|eE]+$/.test(payload)) {
     return `<span class="text-slate-400">${escHTML(payload)}</span>`;
   }

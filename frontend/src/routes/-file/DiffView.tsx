@@ -5,10 +5,7 @@ import { fetchFileDiff } from "../../data/api";
 import { HighlightedPre } from "./FilePreview";
 import type { FileLocator } from "./types";
 
-/// Render a unified text diff between `base` and `target` for the same
-/// file path. Backend handles transformer resolution — `.dll` diffs are
-/// against decompiled C# under the hood. Falls back to a "binary, no
-/// transformer" message on HTTP 415.
+/// Unified text diff of one file between two manifests.
 export function DiffView({
   appid,
   base,
@@ -54,7 +51,7 @@ export function DiffView({
     );
   }
   if (diff.data == null) {
-    // 415 from backend — binary file with no transformer registered.
+    // 415: binary file without a text transformer.
     return (
       <p className="text-sm text-slate-500">
         Binary file with no registered transformer — no text diff available.

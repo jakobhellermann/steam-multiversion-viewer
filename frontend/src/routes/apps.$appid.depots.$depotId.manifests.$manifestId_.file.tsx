@@ -25,15 +25,11 @@ type Search = {
   /// Omitted in URL when the default; readers must apply `?? "public"`.
   branch?: string;
   path: string;
-  /// Diff targets, mirrored from the manifest-detail page so the
-  /// "compare to" filter survives navigation. Comma-separated list of
-  /// "depot-manifest" or bare "manifest" entries.
+  /// Comma-separated diff targets, `depot-manifest` or bare `manifest`.
   compare_to?: string;
-  /// Structured-view path search query (token-AND over node labels).
+  /// Structured-view search query.
   q?: string;
-  /// Structured-view facet whitelist. One entry per facet key as
-  /// `f.<key>=<v1>,<v2>,…`. Keys are format-defined ("class", "kind",
-  /// …); the validator preserves whatever the URL carries.
+  /// Structured-view facet filter, `f.<key>=<v1>,<v2>,…`.
   [facet: `f.${string}`]: string | undefined;
 };
 
@@ -47,8 +43,6 @@ export const Route = createFileRoute("/apps/$appid/depots/$depotId/manifests/$ma
         typeof search.compare_to === "string" && search.compare_to ? search.compare_to : undefined,
       q: typeof search.q === "string" && search.q ? search.q : undefined,
     };
-    // Pass `f.*` keys through verbatim — see [`StructuredView`] for the
-    // shape; absent entries mean "no whitelist for this facet".
     for (const [k, v] of Object.entries(search)) {
       if (k.startsWith("f.") && typeof v === "string" && v) {
         (out as Record<string, string>)[k] = v;
@@ -56,9 +50,8 @@ export const Route = createFileRoute("/apps/$appid/depots/$depotId/manifests/$ma
     }
     return out;
   },
-  // A path from another platform's depot resolves to this one's file (see the backend's
-  // platform_paths); show its own path. Cached views redirect before rendering, cold ones
-  // once loaded (below).
+  // A path from another platform's depot resolves to this depot's file; redirect to its own path.
+  // Cached views redirect here, uncached ones after loading in the component.
   beforeLoad: ({ context: { queryClient }, params, search, location }) => {
     const branch = search.branch ?? "public";
     const appid = Number(params.appid);
@@ -97,8 +90,7 @@ function FileViewPage() {
     queryKey: queryKeys.fileView(appid, depotId, manifestId, branch, path),
     queryFn: () => fetchFileView(appid, depotId, manifestId, branch, path),
     enabled: path.length > 0,
-    // chunks_present + auto-fetched content depend on what's on disk, so
-    // re-run when navigated back to.
+    // Disk state may have changed since the last visit.
     refetchOnMount: (query) => (isFreshPreload(query) ? false : "always"),
   });
   const resolvedPath = view.data?.path;
@@ -112,7 +104,6 @@ function FileViewPage() {
     }
   }, [resolvedPath, path, navigate]);
 
-  // Statuses give the compare menu creation times for its chronological sort.
   const {
     appInfo: appInfoQuery,
     extras: extraQuery,
@@ -141,7 +132,6 @@ function FileViewPage() {
     [navigate],
   );
 
-  // Resolve URL diff-target keys back to concrete manifest refs.
   const diffRefs = useMemo<ManifestRef[]>(() => {
     if (!appInfoQuery.data || diffTargets.size === 0) return [];
     const all: { depot_id: number; manifest_id: string; branch: string }[] = [];
@@ -182,8 +172,6 @@ function FileViewPage() {
     return out;
   }, [appInfoQuery.data, extraQuery.data, diffTargets, depotId]);
 
-  // One file-view query per diff target. useQueries handles the dynamic
-  // count safely; useQuery in a loop would break the hook rule.
   const targetViews = useQueries({
     queries: diffRefs.map((ref) => ({
       queryKey: queryKeys.fileView(appid, ref.depot_id, ref.manifest_id, ref.branch, path),
@@ -201,10 +189,7 @@ function FileViewPage() {
     },
   });
 
-  // File page is always viewport-fixed: header (measured into
-  // `--app-header-h` by the root component) sits above us, we claim
-  // the rest. The preview owns its own scroll-region — body never
-  // scrolls on this route.
+  // Fills the viewport below the header; only the preview scrolls.
   return (
     <div className="mx-auto flex h-[calc(100dvh-var(--app-header-h,52px))] max-w-6xl flex-col p-8">
       <nav className="mb-4 flex items-center gap-2 text-sm text-slate-400">
@@ -231,11 +216,10 @@ function FileViewPage() {
           extras={extraQuery.data ?? []}
           statuses={statusQuery.data}
           onSelect={(mid, br) => {
-            // Keep structured view focus
+            // The hash holds the selected structured-view node.
             const hash = decodeURIComponent(window.location.hash.replace(/^#/, "")) || undefined;
             navigate({
               params: { appid: appidParam, depotId: depotIdParam, manifestId: mid },
-              // Keep structured-view filters
               search: { ...search, branch: br === "public" ? undefined : br },
               hash,
             });
@@ -286,10 +270,6 @@ function FileViewPage() {
             }}
           />
         ) : (
-          // Placeholder while appInfo is loading. We already know the
-          // selected count from the URL `compare_to` param, so render
-          // the button at its final width to avoid a layout shift when
-          // the real menu mounts.
           <CompareMenuPlaceholder count={diffTargets.size} />
         )}
         <Link
@@ -363,10 +343,7 @@ function FileViewPage() {
   );
 }
 
-/// Visually identical to the active state of the real `CompareMenu`
-/// trigger so the layout doesn't shift when `appInfo` finishes loading.
-/// We can render this immediately because the selected count comes from
-/// the URL — no backend roundtrip needed.
+// Same size as the `CompareMenu` trigger, so the layout doesn't shift once app info loads.
 function CompareMenuPlaceholder({ count }: { count: number }) {
   return (
     <button
@@ -382,9 +359,6 @@ function CompareMenuPlaceholder({ count }: { count: number }) {
   );
 }
 
-/// Label for the manifest segment of the breadcrumb. Falls back to
-/// "manifest" while the status query is still loading the creation
-/// time.
 function manifestCrumbLabel(creationTime: number): string {
   if (creationTime > 0) return formatDate(creationTime);
   return "manifest";

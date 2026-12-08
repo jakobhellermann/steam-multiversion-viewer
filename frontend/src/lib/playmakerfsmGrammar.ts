@@ -1,8 +1,7 @@
 // TODO(ai-review): review for style and correctness
 //
-// Shiki grammar for the `text/x-playmaker-fsm` pseudocode the backend's
-// PlayMakerFSM dumper emits (`playmakerfsm::pseudo::render` — that
-// renderer's output is this grammar's spec):
+// Shiki grammar for the `text/x-playmaker-fsm` pseudocode rendered by the backend's
+// `playmakerfsm::pseudo::render`:
 //
 //   fsm Bell Shrine {
 //     start Init
@@ -15,33 +14,23 @@
 //
 //     var On: bool = false
 //   }
-//
-// Scopes picked against github-dark: keywords red, action names and
-// property members purple, state names green, events/numbers/constants
-// blue, parameter labels orange, strings light-blue, comments and
-// `(file)` suffixes gray, undecodable residue pink-italic.
 
 import type { LanguageRegistration } from "shiki/core";
 
 const grammar: LanguageRegistration = {
-  // `name` is the id shiki registers and looks the grammar up by; the
-  // human-readable label goes in `displayName`.
   name: "playmakerfsm",
   displayName: "PlayMaker FSM",
   scopeName: "source.playmakerfsm",
 
   patterns: [
-    // Structural lines first, anchored to the line start so their
-    // keywords only color in place (a param named `start` stays plain).
+    // Anchored to the line start, so a param named `start` stays plain.
     { include: "#fsm-header" },
     { include: "#state-header" },
     { include: "#start-line" },
     { include: "#transition-line" },
     { include: "#var-decl" },
     { include: "#action-line" },
-    // Value rules ordered so each rule's lookalikes are claimed first:
-    // `(unset var)` before the `var` keyword, vectors and raw bytes
-    // before numbers, event targets before generic calls.
+    // Order matters: each rule must come before the rules its lookalikes would match.
     { include: "#comment" },
     { include: "#string" },
     { include: "#deleted-action" },
@@ -98,9 +87,7 @@ const grammar: LanguageRegistration = {
       },
     },
 
-    /// `on RESET → Init`; the trailing `// from any state` is left to the
-    /// comment rule via the lookahead. Event and state names may contain
-    /// spaces, hence the lazy captures.
+    /// `on RESET → Init`; names may contain spaces, a trailing comment is left to `#comment`.
     "transition-line": {
       match: "^\\s*(on)\\s+(.+?)\\s+(→)\\s+(.+?)\\s*(?=//|$)",
       captures: {
@@ -111,8 +98,7 @@ const grammar: LanguageRegistration = {
       },
     },
 
-    /// `var On: bool = false` — prefix only; the value is tokenized by
-    /// the shared value rules.
+    /// `var On: bool =`; the value is left to the value rules.
     "var-decl": {
       match: "^\\s*(var)\\s+(.+?)\\s*:\\s*([A-Za-z_]\\w*)\\s*(=)",
       captures: {
@@ -123,7 +109,6 @@ const grammar: LanguageRegistration = {
       },
     },
 
-    /// An action call at the start of a state body.
     "action-line": {
       match: "^\\s*([A-Za-z_]\\w*)\\s*\\(",
       captures: { "1": { name: "entity.name.function.playmakerfsm" } },
@@ -134,8 +119,7 @@ const grammar: LanguageRegistration = {
       name: "comment.line.double-slash.playmakerfsm",
     },
 
-    /// JSON-quoted strings (variable/event references, string values),
-    /// with serde_json's escape forms.
+    /// JSON-escaped.
     string: {
       begin: '"',
       beginCaptures: { "0": { name: "punctuation.definition.string.begin.playmakerfsm" } },
@@ -156,8 +140,7 @@ const grammar: LanguageRegistration = {
       name: "invalid.deprecated.playmakerfsm",
     },
 
-    /// Placeholder param values; must precede `#var-keyword`, which
-    /// would color the `var` in `(unset var)`.
+    /// Before `#var-keyword`, which would claim the `var` in `(unset var)`.
     "missing-value": {
       match: "\\((?:unset var|unset|unused|none)\\)",
       name: "constant.language.missing.playmakerfsm",
@@ -174,7 +157,7 @@ const grammar: LanguageRegistration = {
       name: "constant.language.null.playmakerfsm",
     },
 
-    /// `Fn(<TypeName>)` — a declared parameter the decoder couldn't read.
+    /// `Fn(<TypeName>)`: a declared parameter the decoder couldn't read.
     "type-arg": {
       match: "<([A-Za-z_][\\w.]*)>",
       captures: { "1": { name: "support.type.playmakerfsm" } },
@@ -186,15 +169,13 @@ const grammar: LanguageRegistration = {
       name: "invalid.deprecated.playmakerfsm",
     },
 
-    /// Numeric vectors, `(1, 0.5, 0)`: digits/dots/commas only, so it
-    /// never claims the `(file)` suffix of an object reference.
+    /// `(1, 0.5, 0)`; digits only, so it never claims a `(file)` suffix.
     vector: {
       match: "\\([0-9.,\t -]+\\)",
       name: "constant.numeric.playmakerfsm",
     },
 
-    /// The `(file)` of `Some/Path (sharedassets1.assets)` — matched from
-    /// the `(` so the token starts at the paren.
+    /// The `(sharedassets1.assets)` of `Some/Path (sharedassets1.assets)`.
     "file-suffix": {
       match: "(?<= )\\([^()\\n]*[A-Za-z][^()\\n]*\\)",
       name: "comment.playmakerfsm",
@@ -210,23 +191,20 @@ const grammar: LanguageRegistration = {
       name: "constant.language.boolean.playmakerfsm",
     },
 
-    /// `Transform.position on var "Target"` — the member before the `on`.
+    /// The `Transform.position` of `Transform.position on var "Target"`.
     "property-member": {
       match: "\\b([A-Za-z_][\\w.]*)\\s+(?=on\\b)",
       captures: { "1": { name: "entity.other.attribute-name.playmakerfsm" } },
     },
 
-    /// Event-target kinds and the owner keyword; a word char, `/` or `:`
-    /// before it means it's an object path segment instead.
+    /// Event-target kinds; preceded by a word char, `/` or `:` it is an object path segment.
     "event-target": {
       match:
         "(?<![\\w./:])(?:Self|GameObjectFSM|GameObject|FSMComponent|BroadcastAll|HostFSM|SubFSMs)(?=[\\s(),\\]]|$)",
       name: "support.constant.playmakerfsm",
     },
 
-    /// Enum and layer values, `SomeEnum(2)` / `Default(0)`. A call with a
-    /// bare int argument shares this color — the shapes are
-    /// indistinguishable in the pseudocode.
+    /// Enum and layer values, `SomeEnum(2)`. Indistinguishable from a call with an int argument.
     "enum-value": {
       match: "\\b([A-Za-z_]\\w*)\\((\\d+)\\)",
       captures: {
@@ -244,33 +222,30 @@ const grammar: LanguageRegistration = {
       },
     },
 
-    /// Template binding-list labels: `in[`, `out[`, `vars[`, `events[`.
     "list-label": {
       match: "\\b(?:in|out|vars|events)(?=\\[)",
       name: "keyword.other.playmakerfsm",
     },
 
-    /// Variable references: `var "Activated"`.
+    /// `var "Activated"`.
     "var-keyword": {
       match: "\\bvar\\b",
       name: "keyword.other.playmakerfsm",
     },
 
-    /// `enum(3)` — an enum-valued variable default.
+    /// `enum(3)`: an enum-valued variable default.
     "enum-keyword": {
       match: "\\benum(?=\\()",
       name: "keyword.other.playmakerfsm",
     },
 
-    /// A template binding's variable, `Bell <- var "On"`; lazy up to
-    /// the arrow since names may contain spaces.
+    /// The `Bell` of `Bell <- var "On"`; names may contain spaces.
     binding: {
       match: "([A-Za-z_][\\w ]*?)(?=\\s*(?:<-|->))",
       captures: { "1": { name: "variable.parameter.playmakerfsm" } },
     },
 
-    /// A named action argument, `boolVariable=`. The name class excludes
-    /// punctuation, so a label never spills across a `,` or `(`.
+    /// `boolVariable=`.
     "param-label": {
       match: "([A-Za-z_][\\w ]*?)(=)",
       captures: {
@@ -279,7 +254,6 @@ const grammar: LanguageRegistration = {
       },
     },
 
-    /// Any other call, `DoThing(...)` mid-line.
     "generic-call": {
       match: "\\b([A-Za-z_]\\w*)(?=\\()",
       captures: { "1": { name: "entity.name.function.playmakerfsm" } },
@@ -291,7 +265,6 @@ const grammar: LanguageRegistration = {
       name: "keyword.operator.arrow.playmakerfsm",
     },
 
-    /// The `on` of a property reference, mid-line.
     "on-keyword": {
       match: "\\bon\\b",
       name: "keyword.other.playmakerfsm",

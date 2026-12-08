@@ -10,12 +10,8 @@ import { parseSearch, stringifySearch } from "./searchParams";
 const queryClient = createQueryClient();
 applyPreload(queryClient);
 
-// Always have the library warm so navigating back is instant.
 void queryClient.prefetchQuery(libraryQuery);
 
-// Custom (de)serialiser that keeps URL search-param values as strings
-// lives in `./searchParams` — shared with the test router so route
-// tests build the same URLs as the app.
 const router = createRouter({
   routeTree,
   defaultPreload: "intent",
@@ -37,8 +33,7 @@ declare module "@tanstack/react-router" {
   }
 }
 
-// Entry point for the native macOS menu bar, which has no other way to
-// navigate the SPA without forcing a full page reload.
+// Lets the native macOS menu bar navigate without a full page reload.
 declare global {
   interface Window {
     __navigate?: (to: string) => void;

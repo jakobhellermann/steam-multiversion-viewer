@@ -10,7 +10,6 @@ describe("formatBytes", () => {
   });
 
   test("promotes at 1000 even though unit boundary is 1024", () => {
-    // 1013.8 MiB used to render as a 4-digit fraction; we want it as GiB.
     const oneThousand13ish_MiB = Math.round(1013.8 * 1024 * 1024);
     expect(formatBytes(oneThousand13ish_MiB)).toBe("1.0 GiB");
   });

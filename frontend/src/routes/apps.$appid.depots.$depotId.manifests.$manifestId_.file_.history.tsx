@@ -43,8 +43,6 @@ function FileHistoryPage() {
     branch,
   });
 
-  // Statuses for the breadcrumb's manifest label; they also cover every manifest `previous`
-  // can contain, which the table's dates come from.
   const { statuses: statusQuery } = useAppManifestStatuses(appid);
 
   const currentCreation = useManifestStatus(
@@ -54,9 +52,6 @@ function FileHistoryPage() {
   ).data?.creation_time;
 
   return (
-    // Scrolls with the page like the other list pages (app overview,
-    // manifest overview). The viewport-fixed shell is for the
-    // interactive file/diff surfaces, not for tables.
     <main className="mx-auto max-w-6xl p-8">
       <nav className="mb-4 flex items-center gap-2 text-sm text-slate-400">
         <Link to="/apps/$appid" params={{ appid: appidParam }} className="hover:underline">
@@ -82,8 +77,7 @@ function FileHistoryPage() {
           extras={extras.data ?? []}
           statuses={statusQuery.data}
           onSelect={(mid, br) => {
-            // Node ids are path-based, so the scoped object stays
-            // meaningful across manifests; the backend tracks it.
+            // Node ids are path-based and stay valid across manifests.
             navigate({
               params: { appid: appidParam, depotId: depotIdParam, manifestId: mid },
               search: {
@@ -112,8 +106,6 @@ function FileHistoryPage() {
         <span className="font-medium text-slate-200">history</span>
       </nav>
 
-      {/* Header (path + scoped object + filters) and table live in
-          HistoryView — the filters share its state. */}
       <HistoryView
         appid={appid}
         appidParam={appidParam}

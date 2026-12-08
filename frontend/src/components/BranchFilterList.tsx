@@ -2,11 +2,7 @@
 import { Focus } from "lucide-react";
 import { useEffect, useRef } from "react";
 
-/// Presentational branch picker: a master "All" checkbox (with an
-/// indeterminate state for partial selection) plus one row per branch
-/// with a checkbox and a "show only this" (solo) action. Stateless —
-/// the parent owns selection state and persistence, and supplies its own
-/// trigger button + popover container.
+/// Branch checkboxes with "all" and "only this" actions.
 export function BranchFilterList({
   branches,
   hidden,
@@ -16,7 +12,6 @@ export function BranchFilterList({
   onOnly,
 }: {
   branches: string[];
-  /// Branch names currently hidden. Empty = all shown.
   hidden: Set<string>;
   onToggle: (name: string) => void;
   onShowAll: () => void;

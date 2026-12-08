@@ -1,17 +1,11 @@
 // TODO(ai-review): review for style and correctness
 const BYTE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
 
-/**
- * Format a byte count with IEC binary units, one decimal place.
- *
- * Promotes to the next unit slightly before 1024 so values like 1021.4 MiB
- * round to 1.0 GiB instead of staying as a four-digit fraction in the smaller
- * unit. Threshold is 1000 — covers most cosmetic cases without making small
- * round numbers look weird.
- */
+/** Byte count in IEC units, one decimal place. */
 export function formatBytes(n: number): string {
   let v = n;
   let i = 0;
+  // promote at 1000, not 1024, so 1021.4 MiB shows as 1.0 GiB instead of four digits
   while (v >= 1000 && i < BYTE_UNITS.length - 1) {
     v /= 1024;
     i++;
@@ -19,10 +13,7 @@ export function formatBytes(n: number): string {
   return i === 0 ? `${n} ${BYTE_UNITS[0]}` : `${v.toFixed(1)} ${BYTE_UNITS[i]}`;
 }
 
-/**
- * Like `formatBytes` but with three decimal places — for tooltips where the
- * reader wants more precision than the compact one-decimal display.
- */
+/** Byte count in IEC units, three decimal places. */
 export function formatBytesPrecise(n: number): string {
   let v = n;
   let i = 0;
@@ -35,7 +26,7 @@ export function formatBytesPrecise(n: number): string {
 
 const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
-/// Locale-aware short date for unix-second timestamps. Returns "—" for zero.
+/// Locale-aware short date for a unix-second timestamp.
 export function formatDate(unix: number): string {
   if (!unix) return "—";
   return dateFormatter.format(new Date(unix * 1000));

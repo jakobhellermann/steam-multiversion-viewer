@@ -1,9 +1,7 @@
 // TODO(ai-review): review for style and correctness
 
-/// Pads the body to its pre-collapse height so a layout shrink doesn't
-/// yank the viewport upward. Call before you change DOM that shortens
-/// the page; invoke the returned restore() afterwards. The padding
-/// shrinks gracefully as the user scrolls back, then clears itself.
+/// Keeps `anchor` in place across a DOM change that shortens the page: call before the change,
+/// run the returned function after it.
 export function pinScroll(anchor: HTMLElement | null): () => void {
   const beforeOffset = anchor?.getBoundingClientRect().top;
   const beforeScroll = window.scrollY;

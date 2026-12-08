@@ -20,7 +20,6 @@ import { manifestRefOf, useDepotManifests } from "../data/useDepotManifests";
 import { queryKeys } from "../data/queryKeys";
 
 type Search = {
-  /// Deep-compare toggle. In the URL so it survives reloads and links.
   deep?: boolean;
 };
 
@@ -38,12 +37,8 @@ function DepotHistoryPage() {
 
   const { appInfo, manifests, ready } = useDepotManifests(appid, depotId);
 
-  // The branch filter decides which tracked versions take part in the
-  // walk (it filters the request, not just the rows): without it, a
-  // beta between two public builds would chain the transitions
-  // public → beta → public and report phantom changes. A version
-  // participates while ANY of its branches is visible — a build the
-  // public and beta heads point at together is a public version.
+  // Filters the request, not the rows: a beta between two public builds would otherwise
+  // report changes that cancel out. A version stays in while any of its branches is visible.
   const branches = useMemo(
     () => [...new Set(manifests.flatMap((manifest) => manifest.branches))].sort(),
     [manifests],
@@ -73,13 +68,11 @@ function DepotHistoryPage() {
   const navigate = useNavigate({ from: Route.fullPath });
   const queryClient = useQueryClient();
   const deepCompare = Route.useSearch().deep ?? false;
-  // Set synchronously here (the driver's queryFn starts before any
-  // effect could update it) and re-synced by the effect below for
-  // URL-driven changes (back/forward).
+  // Set synchronously on toggle: the sweep's queryFn starts before an effect could run.
   const deepPausedRef = useRef(!deepCompare);
   const setDeepCompare = (next: boolean) => {
     deepPausedRef.current = !next;
-    // Abort the in-flight pair so the backend drops its sweep instead of finishing it.
+    // Aborting makes the backend drop the running sweep.
     if (!next) queryClient.cancelQueries({ queryKey: ["history-deep-sweep", appid] });
     navigate({
       search: (prev) => ({ ...prev, deep: next ? true : undefined }),
@@ -88,8 +81,7 @@ function DepotHistoryPage() {
     });
   };
 
-  // Deep compare refines only `changed` — added/removed rows pass
-  // through the sweep untouched.
+  // Deep compare only refines `changed`; added/removed counts are already exact.
   const deepPairs = useMemo(
     () =>
       entries.flatMap((entry) => {
@@ -113,9 +105,8 @@ function DepotHistoryPage() {
     return m;
   }, [deepPairs]);
 
-  // One pair at a time: each sweep downloads both sides of its
-  // changed files and holds a private rabex env pair on the backend,
-  // so parallel pairs would multiply memory and CDN load.
+  // One pair at a time: each sweep downloads and parses both sides on the backend, so parallel
+  // sweeps would multiply memory and CDN load.
   useQuery({
     queryKey: [
       "history-deep-sweep",
@@ -132,9 +123,9 @@ function DepotHistoryPage() {
             staleTime: Infinity,
           });
         } catch {
-          // One failed pair doesn't stop the chain; its row flags the error.
+          // A failed pair shows its error in its row; the sweep continues.
           if (signal.aborted) {
-            // Drop the aborted pair so it doesn't linger as an error; it reruns on resume.
+            // Aborted is no error; the pair reruns on resume.
             queryClient.removeQueries({
               queryKey: manifestDiffDeepKey(appid, pair.base, pair.target),
             });
@@ -146,15 +137,14 @@ function DepotHistoryPage() {
     enabled: deepCompare && deepPairs.length > 0,
     staleTime: Infinity,
   });
-  // A stopped driver counts as fresh — switching deep compare back on
-  // has to kick it explicitly.
+  // A stopped sweep counts as fresh, so resuming has to invalidate it.
   useEffect(() => {
     deepPausedRef.current = !deepCompare;
     if (deepCompare) {
       queryClient.invalidateQueries({ queryKey: ["history-deep-sweep", appid] });
     }
   }, [deepCompare, appid, queryClient]);
-  // Rows only subscribe — the driver owns which pair fetches when.
+  // Rows only read; the sweep decides what is fetched.
   const deepResults = useQueries({
     queries: deepPairs.map((pair) => ({
       queryKey: manifestDiffDeepKey(appid, pair.base, pair.target),
@@ -168,25 +158,19 @@ function DepotHistoryPage() {
 
   const versions = useQueries({
     queries: entries.map((entry) => ({
-      // Content-addressed key (same gid → same info), shared with the
-      // switcher and the compare menu; `branch` still goes to the fetch.
+      // Keyed without the branch: game info depends only on the manifest.
       queryKey: queryKeys.gameInfo(appid, entry.depot_id, entry.manifest_id),
       queryFn: () => fetchGameInfo(appid, entry.depot_id, entry.manifest_id, entry.branch),
       staleTime: Infinity,
     })),
   });
 
-  // Branch column only when the rows actually differ — a column of
-  // identical values is noise. The toolbar filter instead keys off the
-  // tracked set, so it stays reachable even while its own filter has
-  // removed those branches from the rows.
+  // The branch filter uses all tracked branches so it stays usable after filtering rows away.
   const entryBranches = new Set(entries.map((entry) => entry.branch));
   const showBranchColumn = entryBranches.size > 1;
   const showBranchFilter = branches.length > 1;
 
   return (
-    // Scrolls with the page like the other list pages (app overview,
-    // file history); tables are no fixed-pane interactive surface.
     <main className="mx-auto max-w-6xl p-8">
       <nav className="mb-4 flex items-center gap-2 text-sm text-slate-400">
         <Link to="/apps/$appid" params={{ appid: appidParam }} className="hover:underline">
@@ -209,10 +193,7 @@ function DepotHistoryPage() {
         <div className="min-w-0 flex-1">
           <h1 className="text-xl font-semibold">Manifest history</h1>
         </div>
-        {/* The filter anchors to the header line's right edge, not to
-            the table: the table's width changes when the filter
-            refetches with a different version set, so anything
-            attached to it would shift under the cursor. */}
+        {/* Anchored to the header, not the table, whose width changes while filtering. */}
         <div className="flex shrink-0 items-center gap-2">
           {deepPairs.length > 0 && (
             <label className="flex cursor-pointer items-center gap-1.5 rounded border border-slate-700 px-3 py-1.5 text-sm whitespace-nowrap text-slate-300 select-none">
@@ -343,12 +324,10 @@ function DepotHistoryPage() {
   );
 }
 
-/// A version with any path-level difference against its `previous`.
 function hasChanges(entry: ManifestHistoryEntry): boolean {
   return entry.added > 0 || entry.removed > 0 || entry.changed > 0;
 }
 
-/// Deep-compare state of one history row.
 function deepTransition(
   entry: ManifestHistoryEntry,
   active: boolean,
@@ -368,12 +347,7 @@ function deepTransition(
   return { phase: "pending" };
 }
 
-/// The changes cell: `+added −removed changed` with per-kind colours,
-/// zero components omitted; `initial` for the oldest tracked version,
-/// `unchanged` for one with no changes against its predecessor. Deep
-/// compare replaces the `changed` count in place. `whitespace-nowrap`
-/// keeps the row height stable across states — without it the pending
-/// spinner's width can wrap the cell.
+/// Change counts of a version against its predecessor.
 function Transition({
   entry,
   deep,
@@ -387,8 +361,6 @@ function Transition({
     return <span className="text-slate-500">unchanged</span>;
   }
   const parts: ReactNode[] = [];
-  // added/removed are final under deep compare; dimming them anyway
-  // marks the cell as one pending unit, not just `changed`.
   const dimmed = deep.phase === "pending";
   if (deep.phase === "pending") {
     parts.push(
@@ -444,13 +416,7 @@ function Transition({
   );
 }
 
-/// One cell's link in a history row. Every cell links to the same
-/// destination (library-table pattern: one tab stop per row): versions
-/// with changes open the manifest page with `compare_to` set to the
-/// previous version — the diff view —, unchanged and initial ones the
-/// manifest page itself, where a diff against an identical predecessor
-/// would show nothing. The manifest id rides along as the tooltip.
-/// `deep` arms deep compare on the target page.
+/// Link of one history cell: the manifest compared to its predecessor, or alone without changes.
 function RowLink({
   entry,
   appidParam,

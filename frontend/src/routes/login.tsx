@@ -7,7 +7,7 @@ import { ErrorBox } from "../components/ErrorBox";
 import { queryKeys } from "../data/queryKeys";
 
 type Search = {
-  /// Where to send the user after a successful login. Defaults to the library.
+  /// Defaults to the library.
   redirect?: string;
 };
 
@@ -16,7 +16,6 @@ export const Route = createFileRoute("/login")({
     redirect: typeof search.redirect === "string" ? search.redirect : undefined,
   }),
   beforeLoad: async ({ context, search }) => {
-    // Already authenticated? Don't show the form.
     const status = await context.queryClient.ensureQueryData<AuthStatus>({
       queryKey: queryKeys.auth(),
       queryFn: fetchAuthStatus,
@@ -38,13 +37,10 @@ function LoginPage() {
   const status = statusQuery.data;
   const pending = status?.pending ?? null;
   const inFlight = !!pending && pending.phase !== "error";
-  // The backend keeps the error in `pending` until the next attempt, so this
-  // stays put (no polling once errored) instead of flashing for a frame.
+  // The backend keeps the error in `pending` until the next attempt.
   const errorMessage = pending?.phase === "error" ? pending.message : undefined;
 
-  // Once the background login completes, leave the page. Drop anything
-  // fetched (and 401'd) while logged out so it refetches — but keep the
-  // ["auth"] result we just got, then navigate.
+  // Drop queries that 401'd while logged out, keeping the fresh auth result.
   useEffect(() => {
     if (!status?.authenticated) return;
     qc.removeQueries({ predicate: (q) => q.queryKey[0] !== "auth" });

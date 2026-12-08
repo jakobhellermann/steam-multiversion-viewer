@@ -5,14 +5,13 @@ import type { Config } from "./data/api";
 
 declare global {
   interface Window {
-    // Injected by the native Windows window. Present => native window; `active`
-    // => transparent backdrop is live this session (fixed at window creation).
+    // Injected by the native Windows window.
     __vibrancy?: { active: boolean };
     ipc?: { postMessage: (msg: string) => void };
   }
 }
 
-/** Whether we're in the native Windows window (the settings controls apply here). */
+/** Whether this runs in the native Windows window. */
 export function vibrancySupported(): boolean {
   return typeof window !== "undefined" && window.__vibrancy !== undefined;
 }
@@ -24,8 +23,7 @@ export function vibrancyActive(): boolean {
 
 type VibrancySettings = Pick<Config, "vibrancy_effect" | "vibrancy_tint">;
 
-/** Apply the tint (CSS) and request the effect from Rust (ipc). No-op unless the
- *  backdrop is active, so it never affects other platforms or the browser. */
+/** Applies the tint and requests the backdrop effect from Rust. */
 export function applyVibrancy(cfg: VibrancySettings): void {
   if (!vibrancyActive()) return;
   const root = document.documentElement;

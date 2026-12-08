@@ -8,9 +8,7 @@ const AUDIO_EXTS = new Set(["wav", "mp3", "ogg", "flac", "m4a", "opus"]);
 
 const VIDEO_EXTS = new Set(["mp4", "webm", "mov", "m4v"]);
 
-/// Look up which native HTML element (if any) can render the file by
-/// extension alone. Browser support varies; this matches what every
-/// modern desktop browser handles out of the box.
+/// Native media element that can play the file, by extension.
 export function mediaKindForPath(path: string): MediaKind {
   const ext = extOf(path);
   if (!ext) return null;
@@ -20,7 +18,7 @@ export function mediaKindForPath(path: string): MediaKind {
   return null;
 }
 
-/// Same, but from a MIME type instead of a filename.
+/// Native media element that can play the file, by MIME type.
 export function mediaKindForMime(mime: string): MediaKind {
   if (mime.startsWith("image/")) return "image";
   if (mime.startsWith("audio/")) return "audio";

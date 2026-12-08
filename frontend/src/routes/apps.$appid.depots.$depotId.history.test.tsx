@@ -13,10 +13,7 @@ vi.mock("../components/MountToggle", () => ({ MountToggle: () => null }));
 const APPID = 480;
 const DEPOT = 100;
 
-/// History rows as `[changes, href]` pairs in row order (header
-/// dropped). `href` comes from the row's focusable link — the
-/// secondary cells are `aria-hidden`, so each row must expose exactly
-/// one link.
+/// History rows as `[changes, href]`. Secondary cells are `aria-hidden`, so each row exposes exactly one link.
 function readRows(): Array<[string, string]> {
   return screen
     .getAllByRole("row")
@@ -29,9 +26,7 @@ function readRows(): Array<[string, string]> {
     });
 }
 
-/// App info with one depot whose manifests are the given
-/// `[branch, manifest_id]` pairs, no extras, unity game info for every
-/// manifest.
+/// One depot with the given `[branch, manifest_id]` manifests, each a unity game.
 function mockApp(manifests: Array<[string, string]>) {
   server.use(
     http.get(`/api/apps/${APPID}`, () =>
@@ -122,8 +117,7 @@ describe("depot history route", () => {
     await screen.findByText("TestApp");
     await screen.findByText("+2");
 
-    // The tracked set from app info is the walk input, newest first,
-    // and carries only the wire fields (no client-only `branches`).
+    // Newest first, wire fields only.
     expect(requestBody).toEqual({
       manifests: [
         { depot_id: DEPOT, manifest_id: "200", branch: "public" },
@@ -131,14 +125,12 @@ describe("depot history route", () => {
         { depot_id: DEPOT, manifest_id: "100", branch: "public" },
       ],
     });
-    // Changed row → manifest page with compare_to set to the previous
-    // version; unchanged and initial rows → the manifest page itself.
+    // Only changed rows compare against the previous version.
     expect(readRows()).toEqual([
       ["3 +2 −1", `/apps/${APPID}/depots/${DEPOT}/manifests/200?compare_to=150`],
       ["unchanged", `/apps/${APPID}/depots/${DEPOT}/manifests/150`],
       ["initial", `/apps/${APPID}/depots/${DEPOT}/manifests/100`],
     ]);
-    // Game version column resolves per version.
     expect(screen.getAllByText("v9.9.9")).toHaveLength(3);
   });
 
@@ -180,9 +172,7 @@ describe("depot history route", () => {
 
     await screen.findByText("+1");
 
-    // Gid 200 is the public AND the beta head; the default filter hides
-    // beta, but the version still participates through its public
-    // branch — and rides the wire through it.
+    // 200 heads both public and beta; with beta hidden it is still sent via public.
     expect(requestBody).toEqual({
       manifests: [
         { depot_id: DEPOT, manifest_id: "200", branch: "public" },
@@ -195,10 +185,8 @@ describe("depot history route", () => {
     ]);
   });
 
-  /// History walk with two refinable transitions: 400→300 and
-  /// 200→100. 300→200 has no fingerprint changes and must never
-  /// produce a deep request. Each pair response waits on a gate so
-  /// the test can observe the sweep's strict sequencing.
+  /// Refinable transitions 400→300 and 200→100; 300→200 has no fingerprint changes.
+  /// Pair responses wait on gates so tests can observe the sweep's sequencing.
   function mockDeepHistory() {
     mockApp([
       ["public", "400"],
@@ -253,8 +241,7 @@ describe("depot history route", () => {
     );
   }
 
-  /// Deep-sweep requests as `base→target` manifest ids, newest
-  /// transition first, plus gate resolvers for each response.
+  /// Deep-sweep requests as `base→target`, plus a gate resolver per response.
   function mockDeepSweep(): {
     requested: string[];
     gates: Array<(entries: ManifestDiffEntry[]) => void>;
@@ -289,11 +276,9 @@ describe("depot history route", () => {
 
     fireEvent.click(screen.getByRole("checkbox"));
 
-    // Newest transition first; 300→200 (no fingerprint changes) never
-    // produces a request.
+    // Newest first; 300→200 is never requested.
     await waitFor(() => expect(requested).toEqual(["400→300"]));
-    // 400→300 is in flight, 200→100 queued: both dim their fingerprint
-    // counts behind a spinner.
+    // 400→300 in flight, 200→100 queued: both show a spinner.
     const spinnerCells = () =>
       screen
         .getAllByRole("row")
@@ -306,18 +291,14 @@ describe("depot history route", () => {
     await waitFor(() => expect(requested).toEqual(["400→300", "200→100"]));
     await waitFor(() => expect(readRows()[0][0]).toBe("1"));
 
-    // Deep result for 200→100: the single change was noise — the
-    // transition promotes to `unchanged`.
+    // Deep result for 200→100: the single change was noise, so it becomes `unchanged`.
     gates[1]([]);
     await waitFor(() =>
       expect(readRows().map((r) => r[0])).toEqual(["1", "unchanged", "unchanged", "initial"]),
     );
-    // No spinner anywhere once the sweep is done.
     expect(spinnerCells()).toEqual([false, false, false, false]);
 
-    // Armed rows link to the manifest page with deep compare on; the
-    // changed-less middle row has no compare target to arm, but still
-    // carries the toggle state along.
+    // The unchanged middle row has no compare target but keeps the toggle state.
     const rows = readRows();
     expect(rows[0][1]).toContain("compare_to=300");
     expect(rows[0][1]).toContain("deep=true");
@@ -339,16 +320,14 @@ describe("depot history route", () => {
       expect(readRows().map((r) => r[0])).toEqual(["1", "unchanged", "unchanged", "initial"]),
     );
 
-    // Off: fingerprint counts, links without deep. The router applies
-    // the search change asynchronously, so wait for the rows to settle.
+    // The router applies the search change asynchronously.
     fireEvent.click(screen.getByRole("checkbox"));
     await waitFor(() =>
       expect(readRows().map((r) => r[0])).toEqual(["2", "unchanged", "1", "initial"]),
     );
     expect(readRows()[0][1]).not.toContain("deep=true");
 
-    // On: the pair keys are still warm — deep counts come back without
-    // a single pair being requested again.
+    // The pair keys are still warm, so nothing is requested again.
     fireEvent.click(screen.getByRole("checkbox"));
     await waitFor(() =>
       expect(readRows().map((r) => r[0])).toEqual(["1", "unchanged", "unchanged", "initial"]),
@@ -365,17 +344,14 @@ describe("depot history route", () => {
     fireEvent.click(screen.getByRole("checkbox"));
     await waitFor(() => expect(requested).toEqual(["400→300"]));
 
-    // Off while 400→300 is in flight: its request is aborted and the
-    // half-done result discarded, so releasing the gate now changes
-    // nothing — the row stays on the fingerprint count.
+    // Turning off aborts the in-flight 400→300, so releasing its gate changes nothing.
     fireEvent.click(screen.getByRole("checkbox"));
     gates[0]([{ path: "a.unity3d", status: "changed" }]);
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(requested).toEqual(["400→300"]);
     expect(readRows()[0][0]).toBe("2");
 
-    // On: the cancelled pair is cold, so it is requested again instead of
-    // being served from a warm cache.
+    // The cancelled pair is cold, so it is requested again.
     fireEvent.click(screen.getByRole("checkbox"));
     await waitFor(() => expect(requested).toEqual(["400→300", "400→300"]));
   });

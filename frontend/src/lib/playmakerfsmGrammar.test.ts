@@ -43,9 +43,7 @@ const SAMPLE = [
   "}",
 ].join("\n");
 
-/// Assert `text` got the given color. vscode-textmate glues the
-/// whitespace ahead of a match onto the matched token, so tolerate
-/// leading span content.
+/// vscode-textmate glues preceding whitespace onto the matched token, so leading span content is tolerated.
 const colored = (color: string, text: string) => {
   const escaped = text.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
   return new RegExp(`color:${color}[^>]*>[^<]*${escaped}<`);

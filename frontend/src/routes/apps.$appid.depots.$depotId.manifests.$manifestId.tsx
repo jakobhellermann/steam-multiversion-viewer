@@ -45,22 +45,13 @@ import { queryKeys } from "../data/queryKeys";
 import { useServerEvent } from "../data/serverEvents";
 
 type Search = {
-  /// `undefined` means "default" (which is `public`). Keeping default
-  /// out of the type lets us drop `?branch=public` from URLs.
+  /// `undefined` is `public`.
   branch?: string;
-  /// Diff targets, persisted in the URL so the filter survives reloads
-  /// and is shareable. Comma-separated string of "depot/manifest" or
-  /// bare "manifest" entries (depot resolved from app_info + extras).
-  /// Stored as a string instead of an array so tanstack-router doesn't
-  /// JSON-encode it to `?compare_to=["..."]`.
+  /// Comma-separated "depot-manifest" or bare manifest ids. A string, since
+  /// tanstack-router would JSON-encode an array.
   compare_to?: string;
-  /// Extension whitelist for the file tree. Comma-separated, lowercase,
-  /// without leading dots. Empty = no filter. URL form for the same
-  /// reason as `compare_to`.
+  /// Comma-separated lowercase extensions without dots.
   ext?: string;
-  /// Deep-compare toggle. In the URL so it survives the round-trip to a
-  /// file/diff page and back (local state would reset on remount).
-  /// Omitted when off.
   deep?: boolean;
 };
 
@@ -84,9 +75,6 @@ function ManifestDetail() {
   const navigate = useNavigate({ from: Route.fullPath });
   const appid = Number(appidParam);
   const depotId = Number(depotIdParam);
-  // Diff targets live in the URL so they're shareable + survive reloads.
-  // The CompareMenu uses the local Set form for fast O(1) lookup; we
-  // re-derive it on every render from the comma-separated URL value.
   const diffTargets = useMemo(
     () => new Set(compare_to ? compare_to.split(",").filter(Boolean) : []),
     [compare_to],
@@ -99,8 +87,6 @@ function ManifestDetail() {
           compare_to: next.size === 0 ? undefined : [...next].join(","),
         }),
         replace: true,
-        // In-place filter change: the router would otherwise treat the new
-        // search string as a fresh location and scroll the page to the top.
         resetScroll: false,
       });
     },
@@ -108,20 +94,13 @@ function ManifestDetail() {
   );
 
   const queryClient = useQueryClient();
-  // Switching manifests keeps the previous manifest's content on screen
-  // until the new one arrives, instead of flashing an empty "Loading…"
-  // state. Paired with `prefetchManifest` below (hover warms the target),
-  // the switch is usually instant.
   const info = useQuery({
     queryKey: queryKeys.manifestInfo(appid, depotId, manifestId, branch),
     queryFn: () => fetchManifestInfo(appid, depotId, manifestId, branch),
     placeholderData: keepPreviousData,
   });
   const gameInfo = useQuery({
-    // Keyed by manifest_id only — game_info is content-addressed (same gid
-    // → same result regardless of branch), so the page, the switcher, and
-    // the compare menu all share one cache entry. `branch` is still passed
-    // to the fetch (the backend needs it to open the manifest).
+    // No branch in the key: the result depends only on the manifest.
     queryKey: queryKeys.gameInfo(appid, depotId, manifestId),
     queryFn: () => fetchGameInfo(appid, depotId, manifestId, branch),
     placeholderData: keepPreviousData,
@@ -131,8 +110,6 @@ function ManifestDetail() {
     queryFn: () => fetchManifestFiles(appid, depotId, manifestId, branch),
     placeholderData: keepPreviousData,
   });
-  // Warm the target manifest's queries when the user hovers a switcher
-  // entry, so the click lands on cached data. Same keys/fns as above.
   const prefetchManifest = useCallback(
     (targetManifestId: string, targetBranch: string) => {
       queryClient.prefetchQuery({
@@ -150,8 +127,7 @@ function ManifestDetail() {
     },
     [queryClient, appid, depotId],
   );
-  // The "compare to…" menu offers every manifest of the app; statuses give it creation
-  // times to sort by. Same queries as the app page, so usually cache hits.
+  // Statuses provide the creation times the compare menu sorts by.
   const {
     appInfo: appInfoQuery,
     extras: extraQuery,
@@ -161,8 +137,7 @@ function ManifestDetail() {
   const downloadAll = useMutation({
     mutationFn: () => downloadManifest(appid, depotId, manifestId, { branch }),
   });
-  // Decides whether "Download all" is offered; the header waits for it so the button never
-  // appears and then vanishes.
+  // The header waits for this so "Download all" doesn't flicker.
   const selfStatus = useManifestStatus(
     appid,
     { depot_id: depotId, manifest_id: manifestId, branch },
@@ -211,9 +186,6 @@ function ManifestDetail() {
       {selfStatus.error && (
         <ErrorBox title="Failed to load cache status" error={selfStatus.error} />
       )}
-      {/* While switching to another manifest we keep the previous content
-          on screen (see `placeholderData` above) and dim it, rather than
-          unmounting to an empty loading state. */}
       <div
         aria-busy={info.isPlaceholderData}
         className={`transition-opacity duration-150 ${info.isPlaceholderData ? "opacity-50" : ""}`}
@@ -369,16 +341,6 @@ function ManifestHeader({
   );
 }
 
-/// Pin scroll across a tree mutation that may shrink the page.
-///
-/// Browsers clamp scrollY to (scrollHeight - innerHeight) the moment a
-/// layout shrinks, so collapsing a deep subtree near the bottom jumps
-/// the page to the top before any post-commit code can compensate.
-/// We pad the body to the pre-commit height, keep scrollY where it
-/// was, and (optionally, when an anchor element is provided) restore
-/// the anchor's viewport position after the new layout settles. The
-/// pad shrinks back to nothing as the user scrolls up; once scrollY +
-/// viewport fits within the natural height we drop it entirely.
 function FilesPanel({
   allFiles,
   appid,
@@ -402,40 +364,28 @@ function FilesPanel({
   diffTargets: Set<string>;
   setDiffTargets: (next: Set<string>) => void;
 }) {
-  // Filter and expanded-dirs are per-manifest UI state we want to
-  // survive the round-trip to file detail and back. Park both in the
-  // query client so they persist across remounts but stay in memory
-  // (no URL pollution).
+  // Tree state lives in the query client to survive the round-trip to a file page.
   const queryClient = useQueryClient();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const queryKey = useMemo(() => ["tree-query", depotId, manifestId], [depotId, manifestId]);
   const expandedKey = useMemo(() => ["tree-expanded", depotId, manifestId], [depotId, manifestId]);
-  // Search-mode default-expanded; this set tracks paths the user explicitly
-  // collapsed during search so toggle still has an effect there.
+  // Explicit collapses, overriding search and single-child auto-expansion.
   const collapsedKey = useMemo(
     () => ["tree-collapsed", depotId, manifestId],
     [depotId, manifestId],
   );
-  // Filter input is plain useState so native undo (ctrl+z) works as
-  // expected — query-client roundtrips re-render the controlled value
-  // mid-typing and break the input's internal undo stack. Initial value
-  // is hydrated from the cache, and every change writes back so the
-  // filter survives the round-trip to file detail and back.
+  // Local state: a cache-controlled value breaks the input's native undo stack.
   const [query, setQueryLocal] = useState<string>(
     () => queryClient.getQueryData<string>(queryKey) ?? "",
   );
   const setQuery = (next: string) => {
     setQueryLocal(next);
     queryClient.setQueryData(queryKey, next);
-    // Search-only "collapsed" set has no meaning once there's no search.
     if (!next.trim()) {
       queryClient.setQueryData(collapsedKey, new Set<string>());
     }
   };
-  // Active extension filter (whitelist). Empty = no filter (show all).
-  // Persisted in the URL so the filter survives reloads and is
-  // shareable; we derive a Set on every render for O(1) lookup.
   const extFilter = useMemo(
     () => new Set(search.ext ? search.ext.split(",").filter(Boolean) : []),
     [search.ext],
@@ -453,14 +403,9 @@ function FilesPanel({
     },
     [navigate],
   );
-  // Active diff targets. Each entry is "depot_id/manifest_id". Empty =
-  // no diff filter active. Same cache-hydration pattern as extFilter.
   const diffRefs = useMemo<ManifestRef[]>(() => {
     if (!appInfo || diffTargets.size === 0) return [];
-    // Index every (depot, manifest) we know about so URL entries can be
-    // matched either by their canonical key (bare manifest in the
-    // current depot, "depot-manifest" otherwise) or as a bare
-    // manifest_id (deep-link convenience across depots too).
+    // URL entries match by canonical key or by bare manifest id in any depot.
     const all: { depot_id: number; manifest_id: string; branch: string }[] = [];
     const seenAll = new Set<string>();
     for (const d of appInfo.depots) {
@@ -516,15 +461,10 @@ function FilesPanel({
     enabled: diffRefs.length > 0,
     staleTime: Infinity,
     gcTime: 10 * 60 * 1000,
-    // Keep the previous diff visible while a new selection refetches so
-    // the tree doesn't flash back to "all files" in between.
     placeholderData: (prev) => prev,
   });
-  // Deep compare: a 1:1 diff that structural-diffs each changed file and
-  // drops the ones with no structured difference. Gated on a single
-  // compare target. Slow (downloads both sides of every changed file)
-  // and recomputed on each load for now — the cheap fingerprint list
-  // above stays visible until this lands, then the tree narrows.
+  // Deep compare drops changed files without a structural difference.
+  // Slow, so the fingerprint diff shows until it lands.
   const deepCompare = search.deep ?? false;
   const setDeepCompare = useCallback(
     (next: boolean) => {
@@ -543,8 +483,6 @@ function FilesPanel({
     branch,
   };
   const deepQuery = useQuery({
-    // Pair key via the shared helper, so history deep compare and this
-    // query share one cache entry.
     queryKey:
       deepTarget != null
         ? manifestDiffDeepKey(Number(appid), deepBase, deepTarget)
@@ -565,12 +503,6 @@ function FilesPanel({
     lastDeepProgress.target_manifest_id === deepTarget.manifest_id
       ? lastDeepProgress
       : null;
-  // Per-path diff status of the base rows. `null` when no compare
-  // target is active (or the query hasn't landed yet) — callers treat
-  // that as "no diff filter". `has(path)` mirrors the old Set API,
-  // and `get(path)` gives the colour (added/changed) for the row. Deep
-  // results replace the fingerprint ones once available; until then the
-  // fingerprint list shows so there's an immediate result.
   const diffSource = deepCompare && deepQuery.data ? deepQuery.data : diffQuery.data;
   const diffStatus = useMemo<Map<string, ManifestDiffStatus> | null>(() => {
     if (diffTargets.size === 0) return null;
@@ -581,16 +513,11 @@ function FilesPanel({
     }
     return m;
   }, [diffTargets, diffSource]);
-  // Target-only diff rows for the ghost leaves below; shares `diffSource`
-  // with `diffStatus` so both swap to deep results together.
   const removedFiles = useMemo(() => {
     if (diffTargets.size === 0) return [];
     return diffSource ? diffSource.filter((e) => e.status === "removed") : [];
   }, [diffTargets, diffSource]);
-  // `initialData` (not `?? new Set()`) so the cache entry's reference is
-  // stable across renders — otherwise the `flattenTree` useMemo below
-  // would re-run on every render because its `expanded`/`collapsed`
-  // deps would be a fresh Set each time.
+  // `initialData` instead of `?? new Set()` keeps the reference stable for useMemo deps.
   const expanded = useQuery({
     queryKey: expandedKey,
     queryFn: () => new Set<string>(),
@@ -613,11 +540,7 @@ function FilesPanel({
     return tree;
   }, [allFiles, removedFiles]);
 
-  // Extensions are counted over the files that survive the *other*
-  // filters (path search + diff filter) but *not* the extension filter
-  // itself — otherwise unchecking a type would make all others disappear
-  // from the menu. So a paste-restricted "compare to" run narrows the
-  // extension menu to just the changed types.
+  // Counted without the extension filter itself, so unchecked types stay in the menu.
   const extCounts = useMemo(() => {
     const counts = new Map<string, number>();
     const tokens = deferred.toLowerCase().split(/\s+/).filter(Boolean);
@@ -654,8 +577,6 @@ function FilesPanel({
       if (hasDiffFilter && !diffStatus!.has(f.path)) continue;
       m.add(f.path);
     }
-    // Removed rows are diff rows by construction, so only the path and
-    // extension filters apply to them.
     for (const e of removedFiles) {
       const path = e.path.toLowerCase();
       if (tokens.length > 0 && !tokens.every((t) => path.includes(t))) continue;
@@ -673,12 +594,8 @@ function FilesPanel({
   const toggleDir = useCallback(
     (path: string, currentlyExpanded: boolean, anchor: HTMLElement | null) => {
       const restore = pinScroll(anchor);
-      // What we update depends on what the user sees (currentlyExpanded)
-      // rather than what's in either set — auto-expanded chain rows and
-      // search-default-open rows aren't in `expanded` but are visibly open.
+      // Auto-expanded rows are open without being in `expanded`.
       if (currentlyExpanded) {
-        // User wants to close. Drop from expanded; record in collapsed
-        // so the override beats both search-default and auto-chain.
         queryClient.setQueryData<Set<string>>(expandedKey, (prev) => {
           if (!prev?.has(path)) return prev ?? new Set<string>();
           const next = new Set(prev);
@@ -691,7 +608,6 @@ function FilesPanel({
           return next;
         });
       } else {
-        // User wants to open. Add to expanded; drop from collapsed.
         queryClient.setQueryData<Set<string>>(expandedKey, (prev) => {
           const next = new Set(prev ?? []);
           next.add(path);
@@ -711,9 +627,6 @@ function FilesPanel({
 
   const matchedCount = matches?.size ?? null;
 
-  // Dir paths that are currently visible as open rows in the tree —
-  // distinct from `expanded` because search-mode default-opens match
-  // paths and the chain auto-expand opens single-child dirs.
   const openDirPaths = useMemo(() => {
     const set = new Set<string>();
     for (const r of rows) {
@@ -726,7 +639,6 @@ function FilesPanel({
   const collapseAll = () => {
     const restore = pinScroll(null);
     if (matches) {
-      // Under search, override every visibly-open match path.
       queryClient.setQueryData(collapsedKey, new Set(openDirPaths));
     } else {
       queryClient.setQueryData(expandedKey, new Set<string>());
@@ -737,11 +649,8 @@ function FilesPanel({
   const expandAll = () => {
     const restore = pinScroll(null);
     if (matches) {
-      // Clearing the override is enough — search default-opens everything.
       queryClient.setQueryData(collapsedKey, new Set<string>());
     } else {
-      // Walk the tree once to collect every dir path. With 6k+ files
-      // this is fast and only runs on the explicit click.
       const all = new Set<string>();
       const visit = (n: TreeNode) => {
         for (const c of n.children.values()) {
@@ -834,10 +743,7 @@ function FilesPanel({
             selected={diffTargets}
             onChange={setDiffTargets}
             error={diffQuery.error as Error | null}
-            // Pass the live search box value so the menu can hide
-            // candidates with no diff inside the search results. We
-            // forward the un-deferred `query` here — `deferred` would
-            // make the dropdown filter lag behind the box.
+            // Not `deferred`, which would make the menu lag behind the input.
             searchQuery={query}
             searchBase={{ depot_id: Number(depotId), manifest_id: manifestId, branch }}
           />
@@ -857,11 +763,7 @@ function FilesPanel({
         manifestId={manifestId}
         branch={branch}
         compareTo={diffTargets.size > 0 ? [...diffTargets].join(",") : undefined}
-        // When exactly one compare-to target is selected we promote
-        // file rows to direct diff links — single 1×1 diff is what
-        // the new dedicated route handles. Two+ targets fall back to
-        // the file-view (with `compare_to` kept), where the user
-        // picks which one to diff against from the inline list.
+        // With several targets, rows open the file view to pick one.
         singleDiffTarget={diffRefs.length === 1 ? diffRefs[0] : undefined}
         ghostTarget={diffRefs.length > 0 ? diffRefs[0] : undefined}
         diffStatus={diffStatus}
@@ -894,24 +796,13 @@ function TreeList({
   diffStatus: Map<string, ManifestDiffStatus> | null;
   onToggle: (path: string, currentlyExpanded: boolean, anchor: HTMLElement | null) => void;
 }) {
-  // Virtualize against the window — the manifest page scrolls at the
-  // document level, not inside a fixed pane, so a window virtualizer
-  // keeps the existing UX while skipping render of off-screen rows.
-  // With 10k+ files the unvirtualized list lagged on toggle/filter.
-  //
-  // Capture the row container's offset from the page top so the
-  // virtualizer can map window scrollY → row index correctly. The ref
-  // sits on the *inner* spacer, not the outer card, so the header row
-  // above it isn't part of the virtualized coordinate space. A
-  // callback ref re-measures whenever the spacer re-mounts (e.g.
-  // empty state → results) instead of latching the initial value.
+  // The page scrolls at document level, hence a window virtualizer offset
+  // by the list's position. Callback ref to re-measure on remount.
   const [listOffset, setListOffset] = useState(0);
   const listRef = useCallback((el: HTMLDivElement | null) => {
     if (el) setListOffset(el.offsetTop);
   }, []);
-  // Row height ≈ 33px (text-sm × py-1.5 + leading) but file rows can
-  // wrap on long paths because of `break-all`, so we measure each row
-  // and let the virtualizer adjust the spacer accordingly.
+  // Rows are measured since long paths wrap.
   const virtualizer = useWindowVirtualizer({
     count: rows.length,
     estimateSize: () => 33,
@@ -968,10 +859,7 @@ function TreeList({
   );
 }
 
-// React.memo on TreeRow lets unchanged rows skip rerenders when other
-// dirs expand/collapse. The props are deliberately flat primitives or
-// stable references (node identity comes from the once-built tree) so
-// the default shallow comparison is a hit on the rows that didn't change.
+// Props must stay primitives or stable references for the memo to hit.
 const TreeRow = memo(function TreeRow({
   node,
   depth,
@@ -996,22 +884,11 @@ const TreeRow = memo(function TreeRow({
   compareTo: string | undefined;
   singleDiffTarget: ManifestRef | undefined;
   ghostTarget: ManifestRef | undefined;
-  /// Per-row diff status. `null` outside compare mode and for plain
-  /// `changed` files keeps the default sky link colour; `"added"`
-  /// recolours the row so the user can tell at a glance that the
-  /// file does not exist in any compare target.
   fileDiffStatus: ManifestDiffStatus | null;
   onToggle: (path: string, currentlyExpanded: boolean, anchor: HTMLElement | null) => void;
 }) {
   const isDir = node.file == null;
-  // 16px per nesting level for the row, plus 16px for the chevron column
-  // (files have no chevron; we reserve the same slot so names align).
   const indentPx = 12 + depth * 16;
-  // Sky is the default file-link colour; emerald flags "added in base"
-  // so the user can scan added vs. changed entries at a glance. Rose
-  // marks a target-only row — the file is missing from this manifest.
-  // We pin the colour on the <Link> rather than wrapping the row so the
-  // link text — including the size column — stays consistently coloured.
   const linkColorClass = node.removed
     ? "text-rose-400"
     : fileDiffStatus === "added"
@@ -1045,8 +922,7 @@ const TreeRow = memo(function TreeRow({
     );
   }
 
-  // File row — clickable link. Add the chevron-slot width to indent so
-  // file names line up with sibling dir names (which have a chevron).
+  // Extra indent for the chevron slot dirs have.
   const file = node.file!;
   const rowBody = (
     <>

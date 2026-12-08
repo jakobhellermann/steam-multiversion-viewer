@@ -25,14 +25,11 @@ export function applyPreload(queryClient: QueryClient) {
   }
 }
 
-/// Marks the end of the page the HTML was served for; later mounts no longer see its preloads
-/// as just delivered.
 export function leaveInitialPage() {
   onInitialPage = false;
 }
 
-/// Whether the query holds data the HTML delivered for the page still shown, for
-/// `refetchOnMount` callbacks that would otherwise refetch it right away.
+/// Lets `refetchOnMount` skip data the HTML just delivered for the page still shown.
 export function isFreshPreload(query: Pick<Query, "queryHash">): boolean {
   return onInitialPage && preloaded.has(query.queryHash);
 }

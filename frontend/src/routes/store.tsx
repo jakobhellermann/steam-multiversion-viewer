@@ -23,8 +23,6 @@ function keyOf(appId: number, depotId: number, manifestId: string): string {
   return `${appId}/${depotId}/${manifestId}`;
 }
 
-// Shared column layout for the manifest header row and each manifest row, so
-// their cells stay aligned.
 const ROW_GRID = "grid grid-cols-[auto_1fr_7rem_4rem_7rem_7rem] items-center gap-3 px-3";
 
 function refFromKey(key: string): StoreManifestRef {
@@ -62,9 +60,7 @@ function StorePage() {
   const [clearAllMeta, setClearAllMeta] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
-  // The list is the reclaim view: only manifests with chunks on disk. Empty
-  // ones (just cached postcards from browsing an app) live in the metadata
-  // cleanup cards instead.
+  // Manifests without chunks on disk are handled by the metadata cleanup instead.
   const appsWithChunks = useMemo(
     () =>
       (store.data?.apps ?? [])
@@ -78,7 +74,6 @@ function StorePage() {
     [store.data],
   );
 
-  // All manifests as prune refs, and those with no chunks on disk.
   const meta = useMemo(() => {
     const all: StoreManifestRef[] = [];
     const empty: StoreManifestRef[] = [];
@@ -112,9 +107,7 @@ function StorePage() {
       return next;
     });
 
-  // Single selection frees exactly that manifest's exclusive bytes, already
-  // known client-side. Multiple selections are non-additive (shared chunks),
-  // so only those need the server.
+  // Shared chunks make freed bytes non-additive, so only multiple selections ask the server.
   const [manifestFreed, setManifestFreed] = useState(0);
   useEffect(() => {
     if (selected.size === 0) {

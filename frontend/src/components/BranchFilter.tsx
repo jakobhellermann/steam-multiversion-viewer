@@ -3,12 +3,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { BranchFilterList } from "./BranchFilterList";
 
-/// Dropdown button + panel controlling branch visibility. Shared between
-/// the app overview's depot section (`size="sm"`, next to a section
-/// heading) and sub-page toolbars (`size="md"`, matching the boxed
-/// dropdown-trigger controls on the manifest page). Fully controlled:
-/// `hidden` and the toggle callbacks come from `useBranchFilter`; only
-/// the open state is local.
+/// Dropdown for choosing which branches are shown.
 export function BranchFilter({
   branches,
   hidden,
@@ -28,7 +23,6 @@ export function BranchFilter({
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
-  // Close on outside click / Escape — same pattern as CompareMenu.
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
@@ -45,8 +39,6 @@ export function BranchFilter({
     };
   }, [open]);
   const visibleCount = branches.length - hidden.size;
-  // One string in one color, counting like the Compare menu does:
-  // "Branches" when everything is shown, "Branches (1 of 2)" when not.
   const label = `Branches${hidden.size > 0 ? ` (${visibleCount} of ${branches.length})` : ""}`;
   return (
     <div ref={rootRef} className="relative inline-block">

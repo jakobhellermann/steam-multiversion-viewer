@@ -67,7 +67,6 @@ export function fetchLibrary(): Promise<OwnedGame[]> {
   return getJson("/api/library");
 }
 
-/** Progress of an in-flight interactive login (mirrors backend `LoginPhase`). */
 export type LoginPhase =
   | { phase: "starting" }
   | { phase: "waiting_device" }
@@ -76,13 +75,12 @@ export type LoginPhase =
 
 export type AuthStatus = {
   authenticated: boolean;
-  /** Steam account name, present while logged in or while a login is pending. */
+  /** Present while logged in or while a login is pending. */
   account?: string;
-  /** Steam3 id (e.g. `[U:1:...]`), present only while logged in. */
+  /** Steam3 id (`[U:1:...]`), present only while logged in. */
   steamid?: string;
-  /** Set while an interactive login is in progress. */
   pending?: LoginPhase | null;
-  /** The saved session is being resumed at startup; Steam-backed requests wait for it. */
+  /** Saved session is being resumed at startup; Steam-backed requests wait for it. */
   resuming: boolean;
 };
 
@@ -103,10 +101,7 @@ export async function login(credentials: {
   return r.json();
 }
 
-/**
- * Submit a Steam Guard code. Confirming in the mobile app needs no call —
- * the backend detects that out-of-band and the login completes on its own.
- */
+/** Only for typed codes: a mobile-app confirmation completes the login without a call. */
 export async function submitLoginCode(code: string): Promise<AuthStatus> {
   const r = await fetch("/api/auth/login/code", {
     method: "POST",
@@ -137,11 +132,10 @@ export type ManifestStatusEntry = {
   bytes_total: number;
   bytes_total_compressed: number;
   bytes_missing_compressed: number;
-  /** Steam-side manifest creation time (unix seconds). 0 when `error` is set. */
+  /** Unix seconds, 0 when `error` is set. */
   creation_time: number;
 };
 
-/** How far a deep manifest diff has swept the changed files. */
 export type DeepDiffProgress = {
   depot_id: number;
   manifest_id: string;
@@ -153,7 +147,7 @@ export type DeepDiffProgress = {
 
 export type ManifestRef = { depot_id: number; manifest_id: string; branch: string };
 
-/** How many consecutive version pairs a file history has compared. */
+/** Counts compared consecutive version pairs. */
 export type FileHistoryProgress = {
   current: ManifestRef;
   path: string;
@@ -199,11 +193,7 @@ export async function deleteExtraManifest(
   return r.json();
 }
 
-/// Fetch a unified diff between the same file in two manifests.
-/// Backend resolves both sides through `/file/transformed` semantics —
-/// .dll diffs are between two decompiled C# blobs. Returns the raw
-/// unified-diff text (ready to feed into shiki with the `diff` lang)
-/// or null when the file is binary and untransformable (HTTP 415).
+/// Unified diff of the transformed text (e.g. decompiled C# for .dll), null for untransformable binaries.
 export async function fetchFileDiff(
   appid: AppId,
   baseDepotId: number,
@@ -251,9 +241,7 @@ export async function fetchManifestDiff(
   return body.entries;
 }
 
-/// Deep variant of `fetchManifestDiff`: 1:1 against a single target,
-/// and `changed` files whose *structured* diff is empty are dropped.
-/// Far slower — the backend downloads both sides of every changed file.
+/// Drops `changed` files whose structured diff is empty. Slow: downloads both sides of every changed file.
 export async function fetchManifestDiffDeep(
   appid: AppId,
   base: ManifestRef,
@@ -275,9 +263,7 @@ export async function fetchManifestDiffDeep(
   return body.entries;
 }
 
-/// Cache key for one deep-diff pair. Keyed by manifest ids only —
-/// the result is content-addressed (same gids → same entries
-/// regardless of branch), so branch must stay out of the key.
+/// Branch stays out of the key: the result depends only on the manifest contents.
 export function manifestDiffDeepKey(appid: AppId, base: ManifestRef, target: ManifestRef) {
   return [
     "manifest-diff-deep",
@@ -289,19 +275,12 @@ export function manifestDiffDeepKey(appid: AppId, base: ManifestRef, target: Man
   ] as const;
 }
 
-/// `{depot_id, manifest_id}` of a target whose at-least-one-path-
-/// matching-query differs from base. Returned by
-/// `/manifests/diff-targets` (see [`fetchManifestDiffTargets`]).
 export type ManifestDiffTarget = {
   depot_id: number;
   manifest_id: string;
 };
 
-/// Filter a candidate list of `others` down to those manifests where
-/// at least one path matching `query` (whitespace-AND-token substring,
-/// case-insensitive) differs from base. Used by the compare-to menu
-/// on the manifest-detail page so the dropdown only lists targets
-/// where the user's current search has changes to show.
+/// The `others` where at least one path matching `query` (case-insensitive, all whitespace tokens) differs from base.
 export async function fetchManifestDiffTargets(
   appid: AppId,
   base: ManifestRef,
@@ -327,10 +306,6 @@ export type FileDiffTargetStatus = {
   status: FileDiffStatus;
 };
 
-/// Ask the backend which of the candidate manifests have a *different*
-/// (or missing) version of the file at `path`. Used by the compare-to
-/// menu on the file-view page so the user only sees manifests where
-/// the focused file actually changed.
 export async function fetchFileDiffTargets(
   appid: AppId,
   base: ManifestRef,
@@ -348,7 +323,7 @@ export async function fetchFileDiffTargets(
   return body.statuses;
 }
 
-/// Statuses of every manifest the backend tracks for the app (app-info heads and extras).
+/// Every tracked manifest of the app: app-info heads and extras.
 export function fetchAppManifestStatuses(appid: AppId): Promise<ManifestStatusEntry[]> {
   return getJson(`/api/apps/${appid}/manifests/status`);
 }
@@ -398,7 +373,6 @@ export type FileView = {
   content_kind: FileContentKind;
   content: string | null;
   preview_cap_bytes: number;
-  /// Which rich view (if any) this file gets — mutually exclusive.
   rich_view: RichView | null;
 };
 
@@ -408,32 +382,19 @@ export type StructuredNode = {
   id: string;
   label: string;
   badge?: string;
-  /// When true, the backend wants this node collapsed by default.
-  /// Frontend honors the flag verbatim — never decides expansion
-  /// based on `kind` or `id`.
+  /// Backend decides expansion; the frontend never infers it from `kind` or `id`.
   default_collapsed?: boolean;
-  /// When true, the row is hidden unless it matches the active
-  /// search / facet filter. Used for secondary entries (e.g. nested
-  /// .NET types) that would otherwise clutter the listing.
+  /// Hidden unless it matches the active search or facet filter.
   hide_unless_matched?: boolean;
-  /// When true, every descendant of this row is also visible whenever
-  /// the row itself matches a filter (otherwise only matches +
-  /// ancestors stay visible). Set on container-shaped rows like
-  /// gameobjects.
+  /// A filter match on this row also shows all its descendants.
   include_descendants_on_match?: boolean;
-  /// Faceted attributes — each key is a filter dimension the frontend
-  /// surfaces as a dropdown (multi-select whitelist). Format-specific;
-  /// the renderer doesn't interpret keys.
+  /// Filter dimension to value; keys are format-specific and not interpreted.
   facets?: Record<string, string>;
-  /// Set on diff-tree nodes; absent for plain (non-diff) structured
-  /// trees. The renderer colours the row when present.
+  /// Only set in diff trees.
   status?: NodeStatus;
-  /// When true, the content endpoint serves a per-node body for this
-  /// row (a JSON dump, a decompiled type, …). Absent on rows that
-  /// only group or summarise — frontend skips the content fetch and
-  /// shows a placeholder.
+  /// Whether the content endpoint serves a body for this node.
   has_content?: boolean;
-  /// Body MIME when known up front and not plain text (e.g. `"image/png"` for a texture).
+  /// Set when known up front and not plain text, e.g. `"image/png"` for a texture.
   content_mime?: string;
   children: StructuredNode[];
 };
@@ -445,19 +406,19 @@ export type StructuredTree = {
 export type NodeContent = {
   mime: string;
   text: string;
-  /// Spans of `text` that link to a tree node, in source order.
+  /// In source order.
   links?: TextLink[];
 };
 
 export type TextLink = {
-  /// Offsets into `text` (UTF-16 code units).
+  /// UTF-16 offsets into `text`.
   start: number;
   end: number;
-  /// Id of the target node, in `file`'s tree.
+  /// Node id in `file`'s tree.
   node_id: string;
   /// Depot path of the file holding the target, `null` for this file.
   file: string | null;
-  /// In a diff body: the manifest `file` and `node_id` belong to.
+  /// Diff bodies only: the manifest `file` and `node_id` belong to.
   side?: "base" | "target";
 };
 
@@ -510,10 +471,7 @@ export async function fetchManifestHistory(
   return r.json();
 }
 
-/// Fetch the structured diff for a file between two manifests.
-/// Returns the same shape as `fetchFileStructured`, with `status` and
-/// optional `object_ref` set on nodes the diff touched. Returns null
-/// on HTTP 415 (caller should fall back to the textual diff).
+/// Null when the file has no structured view; fall back to the text diff.
 export async function fetchStructuredDiff(
   appid: AppId,
   baseDepotId: number,
@@ -537,10 +495,7 @@ export async function fetchStructuredDiff(
   return r.json();
 }
 
-/// Fetch the per-node body for a structured diff entry. Backend runs
-/// the JSON dump on each side and the text-diff in one shot. `nodeId`
-/// is the raw tree-row id — the backend parses out which side(s) to
-/// dump from its prefix (`base:`, `target:`, `mod:`, or no prefix).
+/// `nodeId` is the raw diff-tree id; its prefix (`base:`, `target:`, `mod:`, none) selects the sides.
 export async function fetchStructuredDiffNode(
   appid: AppId,
   baseDepotId: number,
@@ -565,7 +520,7 @@ export async function fetchStructuredDiffNode(
   return r.json();
 }
 
-/// URL for a structured node's image body (a Texture2D as PNG).
+/// Texture2D node as PNG.
 export function structuredNodeImageUrl(
   appid: AppId,
   depotId: number,
@@ -578,8 +533,6 @@ export function structuredNodeImageUrl(
   return `/api/apps/${appid}/depots/${depotId}/manifests/${manifestId}/file/structured/node/image?${qs}`;
 }
 
-/// Fetch the structured tree for a file. The path/branch identify the
-/// file; backend dispatches based on the file's type.
 export async function fetchFileStructured(
   appid: AppId,
   depotId: number,
@@ -595,7 +548,6 @@ export async function fetchFileStructured(
   return r.json();
 }
 
-/// Fetch lazy content for a single node inside a structured tree.
 export async function fetchStructuredNodeContent(
   appid: AppId,
   depotId: number,
@@ -623,9 +575,7 @@ export function fetchFileView(
   return getJson(`/api/apps/${appid}/depots/${depotId}/manifests/${manifestId}/file?${qs}`);
 }
 
-/// URL to the raw bytes of a file in a manifest. Backend streams the
-/// file with a best-effort Content-Type (mime_guess by extension), so
-/// `<img src=…>` / `<audio src=…>` work for browser-known media types.
+/// Served with a Content-Type guessed from the extension, usable as `<img>`/`<audio>` src.
 export function fileRawUrl(
   appid: AppId,
   depotId: number,
@@ -639,16 +589,12 @@ export function fileRawUrl(
 
 export type TransformedFile = {
   text: string;
-  /// MIME type the backend declared for the output. Frontend uses this
-  /// to pick a syntax highlighter (e.g. `text/x-csharp` → csharp lang).
+  /// e.g. `text/x-csharp`.
   mime: string;
 };
 
-/// Fetch the transformer output (decompiled / disassembled text) for a
-/// file. Backend caches the result on disk keyed by content sha, so
-/// repeats are instant; the first call can take seconds to minutes
-/// depending on the tool (ilspycmd on a big assembly takes ~30s+).
-/// Returns null when the backend has no transformer for this extension.
+/// Decompiled or disassembled text, null without a transformer for the extension.
+/// The first call per file content can take minutes; results are cached.
 export async function fetchTransformedFile(
   appid: AppId,
   depotId: number,
@@ -662,16 +608,12 @@ export async function fetchTransformedFile(
   );
   if (r.status === 415) return null;
   if (!r.ok) throw new Error(await extractErrorMessage(r));
-  // content-type comes back as e.g. "text/x-csharp; charset=utf-8";
-  // strip the params so callers can match on the bare type.
   const mime = (r.headers.get("content-type") ?? "text/plain").split(";")[0].trim();
   const text = await r.text();
   return { text, mime };
 }
 
-/// Like fetchFileView but returns null when the file doesn't exist in
-/// the target manifest (404) instead of throwing — useful for the
-/// "compare to" diff view where "not present" is meaningful.
+/// Null when the file is absent from the manifest.
 export async function fetchFileViewOptional(
   appid: AppId,
   depotId: number,
@@ -757,9 +699,7 @@ export function fetchMountStatus(): Promise<MountStatus> {
   return getJson("/api/mount/status");
 }
 
-/// Windows-only: `startMount` may report that ProjFS wasn't enabled and a
-/// UAC prompt to enable it was shown. `enabled` / `restart_needed` mean the
-/// user should mount again; `cancelled` means they dismissed the prompt.
+/// Windows only: result of the UAC prompt shown when ProjFS was disabled. The mount itself did not start.
 export type ProjfsEnableOutcome = "enabled" | "restart_needed" | "cancelled";
 
 export type StartMountResult =
@@ -787,9 +727,7 @@ export type DownloadStats = {
   last_error: string | null;
 };
 
-/// SSE `event: chunks` payload. The backend coalesces per-chunk landings
-/// into per-file `chunks_present` updates so the frontend can patch its
-/// `manifest-files` query cache without a refetch.
+/// SSE `chunks` event: per-file chunk counts after downloads landed.
 export type ChunkUpdate = {
   depot_id: number;
   manifest_id: string;

@@ -4,15 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { fetchMountStatus, type ProjfsEnableOutcome, startMount, stopMount } from "../data/api";
 import { queryKeys } from "../data/queryKeys";
 
-/// Header icon-button that toggles the depot mount. Sky-blue when the
-/// mount is up, slate when idle; hover-title shows the current
-/// mountpoint or "Mount (idle)".
+/// Header icon-button that toggles the depot mount.
 export function MountToggle() {
   const qc = useQueryClient();
   const status = useQuery({ queryKey: queryKeys.mountStatus(), queryFn: fetchMountStatus });
 
-  // Neutral (non-error) notice, e.g. after ProjFS was enabled and the user
-  // needs to click again.
   const [info, setInfo] = useState<string | null>(null);
 
   const mutation = useMutation({
@@ -33,13 +29,11 @@ export function MountToggle() {
         setInfo(`${r.mountpoint}`);
         return;
       }
-      // ProjFS was off; a UAC prompt was shown. Stay idle — the user mounts
-      // again once it's enabled.
+      // ProjFS was off: the backend ran the enable prompt instead of mounting.
       setInfo(projfsMessage(r.outcome));
       qc.invalidateQueries({ queryKey: queryKeys.mountStatus() });
     },
-    // On error the backend state may be out of sync with what we
-    // assumed; refetch so the next click does the right thing.
+    // The backend state may have diverged from ours; refetch before the next click.
     onError: () => qc.invalidateQueries({ queryKey: queryKeys.mountStatus() }),
   });
 
@@ -50,9 +44,6 @@ export function MountToggle() {
       ? `Mounted at ${status.data?.state === "mounted" ? status.data.mountpoint : ""}`
       : "Mount (idle) — click to mount the depot tree";
 
-  // Only mutation errors (start/stop attempts) become the "Mount failed"
-  // popover. status.error usually just means the backend is down/booting
-  // — render that as a disabled button via status.data === undefined.
   const lastError = mutation.error as Error | null;
 
   const popoverRef = useRef<HTMLDivElement | null>(null);
@@ -64,8 +55,7 @@ export function MountToggle() {
       mutation.reset();
       setInfo(null);
     }
-    // Defer attaching by a tick so the click that opened the popover
-    // doesn't immediately dismiss it.
+    // Attach after the click that opened the popover has finished.
     const id = window.setTimeout(() => window.addEventListener("mousedown", onDown), 0);
     return () => {
       window.clearTimeout(id);
@@ -78,9 +68,7 @@ export function MountToggle() {
       <button
         type="button"
         onClick={() => mutation.mutate()}
-        // status.data drives the start-vs-stop decision; disable until
-        // we know which one to send so we don't blindly call start on a
-        // backend that's already mounted (from a previous session).
+        // Start vs. stop needs the status: the backend may still be mounted from a previous session.
         disabled={mutation.isPending || status.isPending || status.data === undefined}
         className={`relative rounded p-1 ${
           mounted ? "text-sky-400 hover:text-sky-300" : "text-slate-400 hover:text-sky-400"
@@ -88,7 +76,6 @@ export function MountToggle() {
         aria-label={mounted ? "Unmount" : "Mount"}
         title={title}
       >
-        {/* Folder-tree icon — same stroke style as the gear next to it. */}
         <svg
           xmlns="http://www.w3.org/2000/svg"
           width="20"
@@ -106,8 +93,6 @@ export function MountToggle() {
           <path d="M3 12h5" />
         </svg>
         {mounted && (
-          // Top-right "live" dot. The outer ring matches the header bg
-          // so the dot reads as an inset badge instead of floating.
           <span
             aria-hidden
             className="absolute top-0 right-0 h-2 w-2 rounded-full bg-emerald-400 ring-2 ring-slate-900"
@@ -115,8 +100,6 @@ export function MountToggle() {
         )}
       </button>
       {lastError ? (
-        // Anchored to the icon so it doesn't push header items around.
-        // Dismissed by clicking outside (see effect above).
         <div
           ref={popoverRef}
           role="alert"

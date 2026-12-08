@@ -22,13 +22,12 @@ import { useAppManifestStatuses, useManifestStatus } from "../data/appManifests"
 import { queryKeys } from "../data/queryKeys";
 
 type Search = {
-  /// Branch of the base manifest. Omitted in URL when `"public"`.
+  /// Omitted in URL when `"public"`.
   branch?: string;
   path: string;
-  /// Target side identity — required to know what to diff against.
   target_depot_id: number;
   target_manifest_id: string;
-  /// Target's branch. Omitted in URL when `"public"`.
+  /// Omitted in URL when `"public"`.
   target_branch?: string;
 };
 
@@ -63,7 +62,6 @@ function DiffPage() {
   const appid = Number(appidParam);
   const depotId = Number(depotIdParam);
 
-  // App-wide statuses feed the manifest switcher; usually cache hits from the other pages.
   const {
     appInfo: appInfoQuery,
     extras: extraQuery,
@@ -77,9 +75,7 @@ function DiffPage() {
   };
   const baseStatus = useManifestStatus(appid, baseRef, switcherStatusQuery.data);
   const targetStatus = useManifestStatus(appid, targetRef, switcherStatusQuery.data);
-  // Confirm the file exists on both sides up front — saves the diff
-  // endpoint a roundtrip for a missing path and lets us surface a
-  // user-friendly error instead of a backend 404.
+  // Checks the file exists on both sides, to report which side is missing it.
   const baseView = useQuery({
     queryKey: queryKeys.fileView(appid, depotId, manifestId, branch, path),
     queryFn: () => fetchFileViewOptional(appid, depotId, manifestId, branch, path),
@@ -95,8 +91,7 @@ function DiffPage() {
   const baseCreation = baseStatus.data?.creation_time ?? 0;
   const targetCreation = targetStatus.data?.creation_time ?? 0;
 
-  // Force the newer manifest to the `base`/`+` side so "added" means "in the newer
-  // version" regardless of URL order (the backend is viewed-centric: added = only-in-base).
+  // The newer manifest is always `base`, since the backend counts only-in-base as "added".
   const urlBase = { depotId, manifestId, branch, creation: baseCreation };
   const urlTarget = {
     depotId: targetDepotId,
@@ -108,11 +103,6 @@ function DiffPage() {
   const newSide = baseIsNewer ? urlBase : urlTarget;
   const oldSide = baseIsNewer ? urlTarget : urlBase;
 
-  // Detected game version per side, preferred over the raw id in the
-  // header labels. Same /game_info queries the manifest switcher and
-  // compare menu run (branch deliberately out of the key), so these are
-  // usually cache hits; `null` engine or missing bundleVersion falls
-  // back to the id below.
   const baseGameInfo = useQuery({
     queryKey: queryKeys.gameInfo(appid, depotId, manifestId),
     queryFn: () => fetchGameInfo(appid, depotId, manifestId, branch),
@@ -129,8 +119,6 @@ function DiffPage() {
     info?.engine?.engine === "unity" ? info.engine.data.bundle_version : undefined;
   const oldSideVersion = bundleVersion(baseIsNewer ? targetGameInfo.data : baseGameInfo.data);
   const newSideVersion = bundleVersion(baseIsNewer ? baseGameInfo.data : targetGameInfo.data);
-  // With different depots on the two sides, a bare version would hide
-  // which depot each side comes from — keep the depot in the label there.
   const depotsDiffer = urlBase.depotId !== urlTarget.depotId;
   const sideLabel = (side: { depotId: number; manifestId: string }, version?: string) =>
     version == null
@@ -142,13 +130,7 @@ function DiffPage() {
   const missing =
     (baseView.data === null ? "base" : null) ?? (targetView.data === null ? "target" : null);
 
-  // Carry the focused diff node onto the single-file page a header link
-  // opens. The selection lives in `location.hash` (written by the tree
-  // via `replaceState`, so it never re-renders us) — read it live at
-  // click time and project it onto the link's side over the shared
-  // `base:`/`target:`/`mod:`/bare grammar. No counterpart (a one-sided
-  // row, or nothing selected) → fall through to the Link's plain
-  // navigation without a hash.
+  // The tree writes the selection via `replaceState` without rerendering us, so read it at click time.
   const selectedHash = (side: "base" | "target"): string | undefined => {
     const raw = decodeURIComponent(window.location.hash.replace(/^#/, ""));
     return raw ? projectRefToSide(raw, side) : undefined;
@@ -170,10 +152,7 @@ function DiffPage() {
     });
   };
 
-  // Middle-/ctrl-click never reach `openSide` (no `click` event for
-  // button 1) — the browser opens whatever `href` holds at that
-  // moment. Write the projected node into the rendered href on
-  // mousedown, so new tabs land on the focused object too.
+  // Middle-click fires no `click` and opens the current `href`, so patch it on mousedown.
   const hrefWithSelection = (e: React.MouseEvent<HTMLAnchorElement>, side: "base" | "target") => {
     const hash = selectedHash(side);
     if (!hash) return;
@@ -207,12 +186,7 @@ function DiffPage() {
           extras={extraQuery.data ?? []}
           statuses={switcherStatusQuery.data}
           onSelect={(mid, br) => {
-            // The switcher swaps the base; the target manifest stays.
-            // Carry the focused object onto the new diff via its
-            // retained (target) side — side-tagged so it can't collide
-            // with a same-numbered base object. A base-only object has
-            // no target counterpart → no hash (focus resets rather than
-            // landing somewhere wrong).
+            // Only the target stays, so keep the selection via its target-side id.
             const raw = decodeURIComponent(window.location.hash.replace(/^#/, ""));
             const hash = raw ? qualifyRefForSide(raw, "target") : undefined;
             navigate({
@@ -253,7 +227,6 @@ function DiffPage() {
       <div className="mb-4">
         <h1 className="font-mono text-sm break-all">{path}</h1>
         <p className="mt-1 text-xs text-slate-500 tabular-nums">
-          {/* Left → right is old → new, as the unified diff reads: older on -, newer on +. */}
           <Link
             to="/apps/$appid/depots/$depotId/manifests/$manifestId/file"
             params={{
@@ -317,8 +290,7 @@ function DiffPage() {
           The file is missing from the {missing} manifest — nothing to diff.
         </p>
       )}
-      {/* Waits for both statuses: their creation times decide which side is newer, and a
-          flip would recompute the (possibly expensive) diff with the sides swapped. */}
+      {/* Waits for both creation times; a later side swap would recompute the diff. */}
       {missing == null &&
         baseView.data &&
         targetView.data &&
@@ -349,10 +321,6 @@ function DiffPage() {
   );
 }
 
-/// Pick the diff renderer based on what the backend says is available
-/// for both sides: structured (tree) when both sides advertise a
-/// `structured` info, text otherwise. Bytes-only files with no
-/// transformer fall through to the target's plain preview.
 function DiffBody({
   base,
   target,

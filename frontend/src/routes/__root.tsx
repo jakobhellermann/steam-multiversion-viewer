@@ -20,7 +20,6 @@ import { useServerEvent } from "../data/serverEvents";
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   beforeLoad: async ({ context, location }) => {
-    // The login page is the one route reachable while logged out.
     if (location.pathname === "/login") return;
     const status = await context.queryClient.ensureQueryData<AuthStatus>({
       queryKey: queryKeys.auth(),
@@ -39,12 +38,9 @@ function RootComponent() {
   useServerEvent("auth", (status) =>
     queryClient.setQueryData(queryKeys.auth(), status as AuthStatus),
   );
-  // Publish the header's measured height on `<html>` as `--app-header-h`
-  // so routes can size their containers against the remaining viewport
-  // without hardcoding a pixel guess. Updates whenever the header
-  // itself changes size (e.g. on narrow widths).
+  // `--app-header-h` lets routes fill the remaining viewport.
   const headerRef = useRef<HTMLElement | null>(null);
-  // Layout effect: set before the first paint, so it never shows with the consumers' fallback.
+  // Before the first paint, so consumers never render with their fallback height.
   useLayoutEffect(() => {
     const el = headerRef.current;
     if (!el) return;
@@ -60,8 +56,7 @@ function RootComponent() {
     return () => ro.disconnect();
   }, []);
 
-  // Sync the backdrop with persisted config (native window only); shares the
-  // ["config"] query with settings so saving there re-applies it live.
+  // Shares the config query with settings, so saving there re-applies the backdrop.
   const { data: config } = useQuery({
     queryKey: queryKeys.config(),
     queryFn: fetchConfig,
@@ -145,7 +140,7 @@ function AccountMenu() {
       <button
         type="button"
         onClick={() => mutation.mutate()}
-        // Disabled without looking it: a logout during the resume would be undone by it.
+        // A logout during the session resume would be undone by the resume.
         disabled={mutation.isPending || auth.resuming}
         title={auth.resuming ? "Signing in…" : undefined}
         className={`text-sm text-slate-400 hover:text-sky-400 ${mutation.isPending ? "opacity-30" : ""}`}

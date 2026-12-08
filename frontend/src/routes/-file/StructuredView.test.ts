@@ -61,9 +61,7 @@ describe("parsePptrRef", () => {
     expect(parsePptrRef("section:hierarchy")).toBeNull();
   });
 
-  // The collision this whole change exists for: path id 13 is `Lit` on
-  // the base side but the target half of a renumbered match on the
-  // other. The side keeps them apart.
+  // Path id 13 is `Lit` on the base side but the target half of a renumbered match on the other.
   test("collision case resolves by side", () => {
     const base = new Map<string, string>();
     const target = new Map<string, string>();

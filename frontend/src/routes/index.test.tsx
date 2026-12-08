@@ -40,7 +40,6 @@ describe("library route", () => {
     renderRoute({ initialEntries: ["/"] });
 
     const heading = await screen.findByText("Failed to load library");
-    // ErrorBox should render the message from the API, not a generic fallback.
     expect(heading.parentElement?.textContent).toContain("boom");
   });
 
@@ -61,8 +60,6 @@ describe("library route", () => {
 
     renderRoute({ queryClient });
     await screen.findByText("Half-Life 2");
-    // The router transition is async even with a warm cache, but the data
-    // itself must come from the cache — the network handler must not run.
     expect(calls).toBe(1);
   });
 
@@ -82,8 +79,6 @@ describe("library route", () => {
     renderRoute();
     await screen.findByText("Half-Life 2");
 
-    // Proves the previous test isn't trivially passing — a fresh QueryClient
-    // really does trigger a fetch.
     expect(calls).toBe(2);
   });
 });

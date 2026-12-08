@@ -2,13 +2,8 @@
 import { createHighlighterCore, type HighlighterCore } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 
-/// Grammars we ship, as lazy imports. Single source of truth: the keys
-/// give the `Lang` type, the values are registered into the highlighter
-/// on first use of that language (see `ensureLang`). The fine-grained
-/// `shiki/core` bundle keeps rolldown from emitting a chunk per bundled
-/// grammar (~200 of them) that we never load. Add to this *and* to
-/// extToLang below. `playmakerfsm` is ours, not from @shikijs/langs: a
-/// custom grammar for the backend's PlayMaker FSM pseudocode dump.
+/// Shipped grammars, loaded on first use. `shiki/core` instead of the full bundle keeps
+/// rolldown from emitting a chunk for each of its ~200 grammars.
 const GRAMMARS = {
   xml: () => import("@shikijs/langs/xml"),
   json: () => import("@shikijs/langs/json"),
@@ -26,18 +21,13 @@ const THEME = "github-dark";
 
 let highlighterPromise: Promise<HighlighterCore> | null = null;
 
-/// Lazily build a single shared Highlighter (shiki recommends one
-/// instance per app). It starts empty — grammar chunks are fetched only
-/// for languages actually rendered, so opening a JSON file doesn't pull
-/// the lua/glsl/cpp chunks over the network.
+/// App-wide shiki highlighter, without grammars until `ensureLang`.
 export function getHighlighter(): Promise<HighlighterCore> {
   if (!highlighterPromise) {
     highlighterPromise = createHighlighterCore({
       themes: [import("@shikijs/themes/github-dark")],
       langs: [],
-      // JS regex engine over oniguruma-wasm: drops the ~600KB wasm chunk.
-      // A grammar the JS engine can't express throws here loudly rather
-      // than mis-highlighting in silence.
+      // avoids the ~600KB oniguruma wasm chunk
       engine: createJavaScriptRegexEngine(),
     });
   }
@@ -91,10 +81,8 @@ export function langForMime(mime: string): Lang | null {
   return MIME_TO_LANG[mime.toLowerCase()] ?? null;
 }
 
-/// Render `code` as syntax-highlighted HTML. Returns the HTML string of
-/// a `<pre>` element ready for `dangerouslySetInnerHTML`.
-/// Code exercising a grammar's common rules: the JS engine compiles each rule's regex on its
-/// first match, so a load alone leaves part of the setup to the first real highlight.
+/// The JS regex engine compiles each rule's regex on first match, so loading a grammar alone
+/// leaves part of the setup to the first real highlight.
 const WARMUP_CODE: Partial<Record<Lang, string>> = {
   csharp: `using System;
 public class A : B, IC {
@@ -104,8 +92,7 @@ public class A : B, IC {
 }`,
 };
 
-/// Loads and exercises `lang` ahead of the content that needs it; for C# that setup took ~45 ms
-/// of the first highlight (dev build), now spent while that content is still loading.
+/// Loads and exercises `lang` while the content that needs it is still loading.
 export function warmLang(lang: Lang) {
   void highlight(WARMUP_CODE[lang] ?? "", lang);
 }
@@ -113,6 +100,7 @@ export function warmLang(lang: Lang) {
 /// An `<a>` over `code.slice(start, end)`.
 export type CodeLink = { start: number; end: number; attrs: Record<string, string> };
 
+/// `code` as a highlighted `<pre>` HTML string.
 export async function highlight(code: string, lang: Lang, links: CodeLink[] = []): Promise<string> {
   const [h] = await Promise.all([getHighlighter(), ensureLang(lang)]);
   const decorations = links.map(({ start, end, attrs }) => ({
@@ -125,8 +113,8 @@ export async function highlight(code: string, lang: Lang, links: CodeLink[] = []
   return h.codeToHtml(code, { lang, theme: THEME, decorations });
 }
 
-/// `code` as escaped HTML with `links` as anchors. `offset` is where `code`
-/// starts in the text the link offsets refer to; links outside it are skipped.
+/// `code` as escaped HTML with `links` as anchors. `offset` is where `code` starts in the text
+/// the link offsets refer to.
 export function linkPlain(code: string, links: CodeLink[], offset = 0): string {
   let html = "";
   let pos = 0;

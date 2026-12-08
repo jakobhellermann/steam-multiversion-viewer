@@ -1,24 +1,16 @@
 // TODO(ai-review): review for style and correctness
-//! Pure candidate-list logic for the compare menu: collapse every known
-//! manifest (official + tracked) into one entry per gid, grouped by depot,
-//! and filter that list by the active branch selection. Kept out of the
-//! component so it can be unit-tested.
+//! Candidate list of the compare menu.
 import type { AppInfo, ExtraManifestEntry, ManifestStatusEntry } from "../data/api";
 
 export type CompareCandidate = {
   key: string;
   depotId: number;
   manifestId: string;
-  /// Representative branch (display label + the branch passed to fetches).
-  /// Swapped to a visible one when the filter hides the first-listed one.
+  /// Shown and sent to the backend; one of `branches` that the filter doesn't hide.
   branch: string;
-  /// Every branch in this depot pointing at this gid. The same content can
-  /// be reachable via several branches (e.g. public == public-beta when no
-  /// beta is active); we keep the gid once but filter on all of them.
+  /// Every branch whose head is this manifest.
   branches: string[];
   creationTime: number;
-  /// The manifest currently open. Shown disabled in the list as a "you
-  /// are here" anchor; never selectable or used as a diff target.
   isCurrent: boolean;
 };
 
@@ -28,18 +20,12 @@ export type DepotGroup = {
   candidates: CompareCandidate[];
 };
 
-/// Build the URL-safe key used for `compare_to`. Targets in the same
-/// depot as the base get a bare manifest_id, cross-depot targets carry
-/// the depot prefix joined with a dash (so neither slash nor comma need
-/// percent-encoding).
+/// `compare_to` URL key: bare manifest id within the depot, `<depot>-<manifest>` across depots.
 export function diffTargetKey(depotId: number, manifestId: string, currentDepotId: number): string {
   return depotId === currentDepotId ? manifestId : `${depotId}-${manifestId}`;
 }
 
-/// Group every known manifest (official + tracked) under its depot, one
-/// entry per gid. Each entry collects all branches that point at it and
-/// its creation_time (0 if unknown), sorted newest-first per depot;
-/// depots sorted current-first then by id, empty depots dropped.
+/// One candidate per manifest, newest first, grouped by depot with the current depot first.
 export function buildDepotGroups(
   appInfo: AppInfo,
   extras: ExtraManifestEntry[],
@@ -95,9 +81,7 @@ export function buildDepotGroups(
     });
 }
 
-/// Drop branches the user filtered out, then prune now-empty depots
-/// (keeping "this depot" so the right pane can explain the emptiness).
-/// The current manifest is always kept as a "you are here" anchor.
+/// Keeps the current manifest and the current depot, even when filtered out.
 export function filterGroupsByBranch(
   groups: DepotGroup[],
   hidden: Set<string>,
@@ -108,12 +92,7 @@ export function filterGroupsByBranch(
     .map((g) => ({
       ...g,
       candidates: g.candidates
-        // Keep a gid if *any* of its branches is visible — filtering only
-        // the representative branch would drop a gid that's also reachable
-        // via a visible branch (e.g. shown as public-beta but also public).
         .filter((c) => c.isCurrent || c.branches.some((b) => !hidden.has(b)))
-        // …and label/link it with a visible branch so the row makes sense
-        // under the current filter.
         .map((c) =>
           c.isCurrent || !hidden.has(c.branch)
             ? c

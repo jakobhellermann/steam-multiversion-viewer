@@ -21,8 +21,7 @@ import {
 } from "./api";
 import { queryKeys } from "./queryKeys";
 
-/// Preloaded app info can be a last-known copy; once older than the backend's HTTP max-age it
-/// is refetched.
+/// Preloaded app info can be a last-known copy, refetched once older than the backend's max-age.
 export function appInfoQuery(appid: AppId) {
   return queryOptions({
     queryKey: queryKeys.app(appid),
@@ -46,8 +45,7 @@ export function useExtraManifests(appid: AppId): UseQueryResult<ExtraManifestEnt
   return useQuery(extraManifestsQuery(appid));
 }
 
-/// App info, tracked extras, and the cache status of every manifest the backend derives from
-/// them.
+/// Cache status of every tracked manifest of the app.
 export function useAppManifestStatuses(appid: AppId): {
   appInfo: UseQueryResult<AppInfo>;
   extras: UseQueryResult<ExtraManifestEntry[]>;
@@ -62,9 +60,8 @@ export function useAppManifestStatuses(appid: AppId): {
     // A preload may cover only the manifests the backend has on disk.
     refetchOnMount: true,
   });
-  // The backend derives the batch from its last fetched app info, so a refetched app info with
-  // new content (a new build) outdates it. Structural sharing keeps an unchanged refetch's
-  // reference.
+  // The backend derives the statuses from its last app info, so changed app info outdates them.
+  // Structural sharing keeps the reference of an unchanged refetch.
   const seenAppInfo = useRef(appInfo.data);
   useEffect(() => {
     if (seenAppInfo.current === appInfo.data) return;
@@ -88,8 +85,7 @@ export function findStatus(
   return statuses?.find((s) => s.depot_id === depotId && s.manifest_id === manifestId);
 }
 
-/// One manifest's cache status: from the app-wide `batch` when that is cached, otherwise its own
-/// (preloadable) request, which needn't wait for app info, extras and every other manifest.
+/// Falls back to a single-manifest request until `batch` is loaded, which waits for all manifests.
 export function useManifestStatus(
   appid: AppId,
   ref: ManifestRef,

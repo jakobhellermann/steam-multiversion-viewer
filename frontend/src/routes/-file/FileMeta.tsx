@@ -2,8 +2,7 @@
 import type { FileView } from "../../data/api";
 import { Bytes } from "../../components/Bytes";
 
-/// Header line below the path: size, optional symlink-target, and (for
-/// regular files) either an "on disk ✓" badge or a download button.
+/// Size, symlink target and download state of a file.
 export function FileMeta({
   view,
   onDownload,

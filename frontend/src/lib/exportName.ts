@@ -1,7 +1,6 @@
 import type { GameInfo } from "../data/api";
 
-/// "<game name>-<version>", falling back to the manifest id when no game
-/// version was detected.
+/// "<game>-<version>", or the manifest id when no version was detected.
 export function exportFolderName(
   appName: string | undefined,
   appid: number,
@@ -13,9 +12,8 @@ export function exportFolderName(
   return pathSafe(`${name}-${version || manifestId}`);
 }
 
-/// Folds everything Windows or POSIX would choke on into `-`. Trailing dots and
-/// spaces go too — Windows strips them silently, which would leave us with a
-/// directory whose name differs from the one we reported.
+/// Replaces characters invalid on Windows or POSIX with `-`.
+/// Trailing dots and spaces go too: Windows strips them, so the directory wouldn't match the reported name.
 function pathSafe(name: string): string {
   const cleaned = name
     // eslint-disable-next-line no-control-regex

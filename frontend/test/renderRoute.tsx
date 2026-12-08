@@ -22,11 +22,9 @@ export function renderRoute(opts: RenderRouteOptions = {}) {
     routeTree,
     history,
     context: { queryClient },
-    // Same search (de)serialisation as the app router, so tests build
-    // the URLs the app builds.
     parseSearch,
     stringifySearch,
-    // Disable intent-preload so tests don't fire hover-driven prefetches.
+    // No hover-driven prefetches in tests.
     defaultPreload: false,
   });
 
