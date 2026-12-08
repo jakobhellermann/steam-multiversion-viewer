@@ -28,6 +28,7 @@ router.subscribe("onBeforeNavigate", (event) => {
 });
 
 declare module "@tanstack/react-router" {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- augmentation needs interface merging
   interface Register {
     router: typeof router;
   }
@@ -35,6 +36,7 @@ declare module "@tanstack/react-router" {
 
 // Lets the native macOS menu bar navigate without a full page reload.
 declare global {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- augmentation needs interface merging
   interface Window {
     __navigate?: (to: string) => void;
   }

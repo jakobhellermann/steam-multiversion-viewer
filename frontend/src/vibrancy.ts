@@ -4,6 +4,7 @@
 import type { Config } from "./data/api";
 
 declare global {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- augmentation needs interface merging
   interface Window {
     // Injected by the native Windows window.
     __vibrancy?: { active: boolean };

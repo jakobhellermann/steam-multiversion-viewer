@@ -12,8 +12,8 @@
     "test": "vitest run",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
-    "lint": "eslint src/",
-    "lint:fix": "eslint src/ --fix"
+    "lint": "eslint . --max-warnings 0",
+    "lint:fix": "eslint . --fix"
   },
   "dependencies": {
     "@shikijs/langs": "^4.4.3",
