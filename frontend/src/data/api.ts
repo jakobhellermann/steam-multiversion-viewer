@@ -805,6 +805,7 @@ export type StoreManifest = {
   bytes_total: number;
   bytes_on_disk: number;
   bytes_unique: number;
+  metadata_bytes: number;
 };
 
 export type StoreDepot = {

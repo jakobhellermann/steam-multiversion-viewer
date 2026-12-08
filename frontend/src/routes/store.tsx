@@ -85,16 +85,22 @@ function StorePage() {
   const meta = useMemo(() => {
     const all: StoreManifestRef[] = [];
     const empty: StoreManifestRef[] = [];
+    let allBytes = 0;
+    let emptyBytes = 0;
     for (const app of store.data?.apps ?? []) {
       for (const d of app.depots) {
         for (const m of d.manifests) {
           const ref = { app_id: app.app_id, depot_id: d.depot_id, manifest_id: m.manifest_id };
           all.push(ref);
-          if (m.bytes_on_disk === 0) empty.push(ref);
+          allBytes += m.metadata_bytes;
+          if (m.bytes_on_disk === 0) {
+            empty.push(ref);
+            emptyBytes += m.metadata_bytes;
+          }
         }
       }
     }
-    return { all, empty };
+    return { all, empty, allBytes, emptyBytes };
   }, [store.data]);
 
   const toggle = (key: string) =>
@@ -134,7 +140,8 @@ function StorePage() {
         : (preview.data?.freed_bytes ?? 0);
 
   const unrefBytes = store.data?.unreferenced.bytes ?? 0;
-  const totalFreed = manifestFreed + (includeUnreferenced ? unrefBytes : 0);
+  const metaBytes = clearAllMeta ? meta.allBytes : clearEmptyMeta ? meta.emptyBytes : 0;
+  const totalFreed = manifestFreed + (includeUnreferenced ? unrefBytes : 0) + metaBytes;
 
   const deleteMetadata = clearAllMeta ? meta.all : clearEmptyMeta ? meta.empty : [];
 
@@ -215,6 +222,7 @@ function StorePage() {
           disabled={clearAllMeta}
           onChange={setClearEmptyMeta}
           label={`Manifests without chunks (${meta.empty.length})`}
+          bytes={meta.emptyBytes}
           note="Cached version metadata with nothing downloaded."
         />
       )}
@@ -224,6 +232,7 @@ function StorePage() {
           checked={clearAllMeta}
           onChange={setClearAllMeta}
           label={`All manifests (${meta.all.length})`}
+          bytes={meta.allBytes}
           note="Drop every manifest's metadata. Downloaded chunks stay and become unreferenced."
         />
       )}

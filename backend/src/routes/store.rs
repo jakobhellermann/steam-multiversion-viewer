@@ -72,6 +72,8 @@ pub struct StoreManifest {
     /// Bytes reclaimed by deleting only this manifest (its exclusive
     /// chunks, actual file sizes).
     pub bytes_unique: u64,
+    /// Size of the cached manifest metadata, freed by `delete_metadata`.
+    pub metadata_bytes: u64,
 }
 
 /// Store overview
@@ -90,6 +92,7 @@ pub async fn store_overview(State(state): State<AppState>) -> Result<Json<StoreO
     // Actual file sizes: `chunk_size` (wire size) only approximates the
     // frames, and this route exists to state disk usage.
     let chunks_root = state.store.chunks_root();
+    let manifests_root = state.store.manifests_root();
     let file_size: HashMap<ChunkHash, u64> = present
         .iter()
         .map(|sha| {
@@ -133,6 +136,12 @@ pub async fn store_overview(State(state): State<AppState>) -> Result<Json<StoreO
                 bytes_total,
                 bytes_on_disk,
                 bytes_unique,
+                metadata_bytes: file_len(&metadata_path(
+                    &manifests_root,
+                    node.app_id,
+                    node.depot_id,
+                    node.manifest_id,
+                ))?,
             });
     }
 
@@ -323,10 +332,7 @@ pub async fn prune(
     if !body.delete_metadata.is_empty() {
         let manifests_root = state.store.manifests_root();
         for (app_id, depot_id, manifest_id) in delete_set(&body.delete_metadata) {
-            let path = manifests_root
-                .join(app_id.to_string())
-                .join(depot_id.to_string())
-                .join(format!("{manifest_id}.postcard"));
+            let path = metadata_path(&manifests_root, app_id, depot_id, manifest_id);
             match std::fs::remove_file(&path) {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -341,6 +347,27 @@ pub async fn prune(
         freed_bytes,
         freed_chunks,
     }))
+}
+
+fn metadata_path(
+    manifests_root: &std::path::Path,
+    app_id: AppId,
+    depot_id: DepotId,
+    manifest_id: ManifestId,
+) -> std::path::PathBuf {
+    manifests_root
+        .join(app_id.to_string())
+        .join(depot_id.to_string())
+        .join(format!("{manifest_id}.postcard"))
+}
+
+/// 0 for a missing file, which prune treats as already gone.
+fn file_len(path: &std::path::Path) -> Result<u64> {
+    match std::fs::metadata(path) {
+        Ok(m) => Ok(m.len()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(0),
+        Err(e) => Err(ApiError::internal(format!("reading {path:?}: {e}"))),
+    }
 }
 
 fn remove_chunk(chunks_root: &std::path::Path, sha: &ChunkHash) -> Result<()> {
