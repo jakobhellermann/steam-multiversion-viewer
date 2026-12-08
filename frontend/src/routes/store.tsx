@@ -23,6 +23,12 @@ function keyOf(appId: number, depotId: number, manifestId: string): string {
   return `${appId}/${depotId}/${manifestId}`;
 }
 
+function appKeys(app: StoreApp): string[] {
+  return app.depots.flatMap((d) =>
+    d.manifests.map((m) => keyOf(app.app_id, d.depot_id, m.manifest_id)),
+  );
+}
+
 const ROW_GRID = "grid grid-cols-[auto_1fr_7rem_4rem_7rem_7rem] items-center gap-3 px-3";
 
 function refFromKey(key: string): StoreManifestRef {
@@ -73,6 +79,8 @@ function StorePage() {
         .filter((app) => app.depots.length > 0),
     [store.data],
   );
+
+  const allKeys = useMemo(() => appsWithChunks.flatMap(appKeys), [appsWithChunks]);
 
   const meta = useMemo(() => {
     const all: StoreManifestRef[] = [];
@@ -167,6 +175,17 @@ function StorePage() {
 
       {store.data && appsWithChunks.length === 0 && (
         <p className="text-slate-400">No downloaded content.</p>
+      )}
+
+      {appsWithChunks.length > 0 && (
+        <label className="mb-2 flex cursor-pointer items-center gap-3 px-3 text-sm text-slate-400 select-none">
+          <TriStateCheckbox
+            keys={allKeys}
+            selected={selected}
+            onChange={(on) => setMany(allKeys, on)}
+          />
+          Select all
+        </label>
       )}
 
       {appsWithChunks.map((app) => (
@@ -320,26 +339,24 @@ function AppSection({
   onToggle: (key: string) => void;
   onToggleMany: (keys: string[], on: boolean) => void;
 }) {
-  const keys = useMemo(
-    () =>
-      app.depots.flatMap((d) =>
-        d.manifests.map((m) => keyOf(app.app_id, d.depot_id, m.manifest_id)),
-      ),
-    [app],
-  );
-  const allSelected = keys.length > 0 && keys.every((k) => selected.has(k));
-  const someSelected = keys.some((k) => selected.has(k));
+  const keys = useMemo(() => appKeys(app), [app]);
+  const selectedCount = keys.filter((k) => selected.has(k)).length;
+  const [expanded, setExpanded] = useState(false);
 
   return (
     <section className="mb-4 rounded border border-slate-800">
-      <header className="flex items-center gap-3 border-b border-slate-800 bg-slate-900/50 px-3 py-2">
-        <input
-          type="checkbox"
-          checked={allSelected}
-          ref={(el) => {
-            if (el) el.indeterminate = someSelected && !allSelected;
-          }}
-          onChange={(e) => onToggleMany(keys, e.target.checked)}
+      <header
+        onClick={(e) => {
+          if (!(e.target as HTMLElement).closest("a, input, button")) setExpanded((x) => !x);
+        }}
+        className={`flex cursor-pointer items-center gap-3 bg-slate-900/50 px-3 py-2 select-none ${
+          expanded ? "border-b border-slate-800" : ""
+        }`}
+      >
+        <TriStateCheckbox
+          keys={keys}
+          selected={selected}
+          onChange={(on) => onToggleMany(keys, on)}
         />
         <Link
           to="/apps/$appid"
@@ -349,10 +366,30 @@ function AppSection({
           {name}
         </Link>
         <span className="text-xs text-slate-500">{app.app_id}</span>
+        <span className="text-xs text-slate-500 tabular-nums">
+          {keys.length} manifest{keys.length === 1 ? "" : "s"}
+          {selectedCount > 0 && ` · ${selectedCount} selected`}
+        </span>
         <span className="ml-auto text-sm text-slate-400 tabular-nums">
           <Bytes value={app.bytes_on_disk} />
         </span>
       </header>
+      {expanded && <AppManifests app={app} selected={selected} onToggle={onToggle} />}
+    </section>
+  );
+}
+
+function AppManifests({
+  app,
+  selected,
+  onToggle,
+}: {
+  app: StoreApp;
+  selected: Set<string>;
+  onToggle: (key: string) => void;
+}) {
+  return (
+    <>
       <div className={`${ROW_GRID} border-b border-slate-800 py-1 text-xs text-slate-500`}>
         <span />
         <span>Manifest</span>
@@ -382,7 +419,30 @@ function AppSection({
           </div>
         ))}
       </div>
-    </section>
+    </>
+  );
+}
+
+function TriStateCheckbox({
+  keys,
+  selected,
+  onChange,
+}: {
+  keys: string[];
+  selected: Set<string>;
+  onChange: (on: boolean) => void;
+}) {
+  const allSelected = keys.length > 0 && keys.every((k) => selected.has(k));
+  const someSelected = keys.some((k) => selected.has(k));
+  return (
+    <input
+      type="checkbox"
+      checked={allSelected}
+      ref={(el) => {
+        if (el) el.indeterminate = someSelected && !allSelected;
+      }}
+      onChange={(e) => onChange(e.target.checked)}
+    />
   );
 }
 
