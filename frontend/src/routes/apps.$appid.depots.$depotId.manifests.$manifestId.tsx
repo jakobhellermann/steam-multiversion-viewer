@@ -182,7 +182,7 @@ function ManifestDetail() {
       {(info.isPending || selfStatus.isPending) && (
         <p className="text-slate-400">Loading manifest…</p>
       )}
-      {info.error && <ErrorBox title="Failed to load manifest" error={info.error as Error} />}
+      {info.error && <ErrorBox title="Failed to load manifest" error={info.error} />}
       {selfStatus.error && (
         <ErrorBox title="Failed to load cache status" error={selfStatus.error} />
       )}
@@ -195,7 +195,7 @@ function ManifestDetail() {
             info={info.data}
             gameInfo={gameInfo.data}
             gameInfoPending={gameInfo.isPending}
-            gameInfoError={gameInfo.error as Error | null}
+            gameInfoError={gameInfo.error}
             appid={appid}
             appName={appInfoQuery.data?.name}
             branch={branch}
@@ -204,13 +204,13 @@ function ManifestDetail() {
               downloadAll.mutate();
             }}
             downloadPending={downloadAll.isPending}
-            downloadError={downloadAll.error as Error | null}
+            downloadError={downloadAll.error}
             cachedStatus={selfStatus.data}
           />
         )}
 
         <section className="mt-8">
-          {files.error && <ErrorBox title="Failed to load files" error={files.error as Error} />}
+          {files.error && <ErrorBox title="Failed to load files" error={files.error} />}
           {files.isPending && <p className="text-sm text-slate-400">Loading files…</p>}
           {files.data && (
             <FilesPanel
@@ -574,7 +574,7 @@ function FilesPanel({
       const path = f.path.toLowerCase();
       if (tokens.length > 0 && !tokens.every((t) => path.includes(t))) continue;
       if (hasExtFilter && !extFilter.has(fileExtension(f.path))) continue;
-      if (hasDiffFilter && !diffStatus!.has(f.path)) continue;
+      if (hasDiffFilter && !diffStatus.has(f.path)) continue;
       m.add(f.path);
     }
     for (const e of removedFiles) {
@@ -742,7 +742,7 @@ function FilesPanel({
             currentManifestId={manifestId}
             selected={diffTargets}
             onChange={setDiffTargets}
-            error={diffQuery.error as Error | null}
+            error={diffQuery.error}
             // Not `deferred`, which would make the menu lag behind the input.
             searchQuery={query}
             searchBase={{ depot_id: Number(depotId), manifest_id: manifestId, branch }}

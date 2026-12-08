@@ -17,7 +17,7 @@ function splitArchivePrefix(id: NodeId): [string, NodeId] {
 
 /// Per-side index keys of an object node. Pptr refs only carry a side and
 /// a path id, which is unique within one side but not across both.
-export function pptrNodeKeys(id: NodeId): Array<{ side: "base" | "target"; key: NodeId }> {
+export function pptrNodeKeys(id: NodeId): { side: "base" | "target"; key: NodeId }[] {
   const [prefix, inner] = splitArchivePrefix(id);
   let m: RegExpExecArray | null;
   if ((m = /^(obj:-?\d+)$/.exec(inner))) {

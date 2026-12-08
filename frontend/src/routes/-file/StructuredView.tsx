@@ -182,7 +182,7 @@ export function Tree({
   );
 
   // mounted from both the file and the diff route
-  const search = useSearch({ strict: false }) as Record<string, string | undefined>;
+  const search = useSearch({ strict: false });
   const navigate = useNavigate();
   const query = search.q ?? "";
   const facetWhitelist = useMemo(() => {

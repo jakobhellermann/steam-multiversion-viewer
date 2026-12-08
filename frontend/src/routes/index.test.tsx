@@ -11,7 +11,7 @@ vi.mock("../components/DownloadsDrawer", () => ({ DownloadsDrawer: () => null })
 vi.mock("../components/MountToggle", () => ({ MountToggle: () => null }));
 
 /** Read the library table as `[name, playtime]` pairs in row order. */
-function readTable(): Array<[string, string]> {
+function readTable(): [string, string][] {
   const bodyRows = screen.getAllByRole("row").slice(1); // drop header
   return bodyRows.map((row) => {
     const cells = row.querySelectorAll("td");

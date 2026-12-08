@@ -17,7 +17,7 @@ function SettingsPage() {
     <div className="mx-auto max-w-4xl p-8">
       <h1 className="mb-6 text-2xl font-bold">Settings</h1>
       {query.isPending && <p className="text-slate-400">Loading…</p>}
-      {query.error && <p className="text-sm text-red-400">{(query.error as Error).message}</p>}
+      {query.error && <p className="text-sm text-red-400">{query.error.message}</p>}
       {query.data && (
         <div className="space-y-8">
           <SettingsForm config={query.data} onSaved={onSaved} />
@@ -220,9 +220,7 @@ function SettingsForm({ config, onSaved }: { config: Config; onSaved: () => void
         >
           {mutation.isPending ? "Saving…" : "Save"}
         </button>
-        {mutation.error && (
-          <span className="text-sm text-red-400">{(mutation.error as Error).message}</span>
-        )}
+        {mutation.error && <span className="text-sm text-red-400">{mutation.error.message}</span>}
         {mutation.isSuccess && !dirty && <span className="text-sm text-slate-400">Saved.</span>}
       </div>
 

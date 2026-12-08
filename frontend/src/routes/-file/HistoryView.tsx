@@ -193,9 +193,7 @@ export function HistoryView({
           )}
         </p>
       )}
-      {historyQuery.error && (
-        <ErrorBox title="History failed" error={historyQuery.error as Error} />
-      )}
+      {historyQuery.error && <ErrorBox title="History failed" error={historyQuery.error} />}
 
       {historyQuery.data && (
         <table className="text-left text-sm">
@@ -210,7 +208,7 @@ export function HistoryView({
           <tbody>
             {visibleEntries.length === 0 && (
               <tr>
-                <td colSpan={showBranchColumn ? 4 : 3} className="px-3 py-3 text-slate-500">
+                <td colSpan={showBranchColumn ? 4 : 3} className="p-3 text-slate-500">
                   No versions match the filters.
                 </td>
               </tr>

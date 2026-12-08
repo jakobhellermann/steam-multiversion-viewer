@@ -9,14 +9,7 @@ export function MediaPlayer({ kind, src }: { kind: "audio" | "video"; src: strin
   }, [src]);
 
   if (kind === "audio") {
-    return (
-      <audio
-        ref={ref as React.RefObject<HTMLAudioElement>}
-        src={src}
-        controls
-        className={"w-full"}
-      />
-    );
+    return <audio ref={ref} src={src} controls className={"w-full"} />;
   }
   return (
     <video

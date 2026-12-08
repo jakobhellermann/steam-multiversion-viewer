@@ -240,7 +240,7 @@ function FileViewPage() {
           {view.isPending && <p className="mt-1 text-sm text-slate-400">Loading…</p>}
           {view.error && (
             <div className="mt-1">
-              <ErrorBox title="Failed to load file" error={view.error as Error} />
+              <ErrorBox title="Failed to load file" error={view.error} />
             </div>
           )}
           {view.data && (

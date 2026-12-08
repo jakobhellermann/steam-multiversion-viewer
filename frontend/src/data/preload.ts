@@ -8,7 +8,7 @@ let onInitialPage = true;
 export function applyPreload(queryClient: QueryClient) {
   const script = document.getElementById("preload");
   if (!script) return;
-  const entries = JSON.parse(script.textContent!) as {
+  const entries = JSON.parse(script.textContent) as {
     key: QueryKey;
     data: unknown;
     updated_at?: number;

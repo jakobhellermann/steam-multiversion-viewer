@@ -39,12 +39,12 @@ export function MountToggle() {
 
   const mounted = status.data?.state === "mounted";
   const title = mutation.error
-    ? `Mount: ${(mutation.error as Error).message}`
+    ? `Mount: ${mutation.error.message}`
     : mounted
       ? `Mounted at ${status.data?.state === "mounted" ? status.data.mountpoint : ""}`
       : "Mount";
 
-  const lastError = mutation.error as Error | null;
+  const lastError = mutation.error;
 
   const popoverRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -95,7 +95,7 @@ export function MountToggle() {
         {mounted && (
           <span
             aria-hidden
-            className="absolute top-0 right-0 h-2 w-2 rounded-full bg-emerald-400 ring-2 ring-slate-900"
+            className="absolute top-0 right-0 size-2 rounded-full bg-emerald-400 ring-2 ring-slate-900"
           />
         )}
       </button>

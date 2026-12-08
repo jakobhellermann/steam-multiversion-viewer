@@ -14,7 +14,7 @@ const APPID = 480;
 const DEPOT = 100;
 
 /// History rows as `[changes, href]`. Secondary cells are `aria-hidden`, so each row exposes exactly one link.
-function readRows(): Array<[string, string]> {
+function readRows(): [string, string][] {
   return screen
     .getAllByRole("row")
     .slice(1)
@@ -27,7 +27,7 @@ function readRows(): Array<[string, string]> {
 }
 
 /// One depot with the given `[branch, manifest_id]` manifests, each a unity game.
-function mockApp(manifests: Array<[string, string]>) {
+function mockApp(manifests: [string, string][]) {
   server.use(
     http.get(`/api/apps/${APPID}`, () =>
       HttpResponse.json({
@@ -244,11 +244,11 @@ describe("depot history route", () => {
   /// Deep-sweep requests as `base→target`, plus a gate resolver per response.
   function mockDeepSweep(): {
     requested: string[];
-    gates: Array<(entries: ManifestDiffEntry[]) => void>;
+    gates: ((entries: ManifestDiffEntry[]) => void)[];
   } {
     const requested: string[] = [];
-    const gates: Array<(entries: ManifestDiffEntry[]) => void> = [];
-    const pending: Array<Promise<{ entries: ManifestDiffEntry[] }>> = [];
+    const gates: ((entries: ManifestDiffEntry[]) => void)[] = [];
+    const pending: Promise<{ entries: ManifestDiffEntry[] }>[] = [];
     const pushGate = () =>
       pending.push(new Promise((resolve) => gates.push((entries) => resolve({ entries }))));
     pushGate();

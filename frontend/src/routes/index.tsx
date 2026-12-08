@@ -60,7 +60,7 @@ function Home() {
           ))}
         </tbody>
       </table>
-      {query.error && <ErrorBox title="Failed to load library" error={query.error as Error} />}
+      {query.error && <ErrorBox title="Failed to load library" error={query.error} />}
     </div>
   );
 }

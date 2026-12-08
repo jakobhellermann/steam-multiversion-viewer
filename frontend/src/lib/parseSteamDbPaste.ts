@@ -52,7 +52,7 @@ function parseLine(line: string): ParsedExtra | null {
   if (dc) return dc;
 
   // SteamDB row `<date> <relative> <manifest_id> [branch]`, or a bare manifest id.
-  const idMatch = line.match(MANIFEST_ID_RE);
+  const idMatch = MANIFEST_ID_RE.exec(line);
   if (!idMatch) return null;
   const id = idMatch[0];
   const after = line.slice((idMatch.index ?? 0) + id.length);
@@ -68,13 +68,13 @@ function parseLine(line: string): ParsedExtra | null {
 
 function parseDepotDownloaderFlags(line: string): ParsedExtra | null {
   if (!/-manifest\s+\d+/.test(line)) return null;
-  const manifestM = line.match(/-manifest\s+(\d+)/);
+  const manifestM = /-manifest\s+(\d+)/.exec(line);
   if (!manifestM) return null;
   const manifest_id = manifestM[1];
   if (manifest_id.length < 15) return null;
-  const appM = line.match(/-app\s+(\d+)/);
-  const depotM = line.match(/-depot\s+(\d+)/);
-  const betaM = line.match(/-beta\s+([A-Za-z0-9_.-]+)/);
+  const appM = /-app\s+(\d+)/.exec(line);
+  const depotM = /-depot\s+(\d+)/.exec(line);
+  const betaM = /-beta\s+([A-Za-z0-9_.-]+)/.exec(line);
   return {
     manifest_id,
     branch: betaM ? betaM[1] : "public",
@@ -84,11 +84,11 @@ function parseDepotDownloaderFlags(line: string): ParsedExtra | null {
 }
 
 function parseDownloadDepotCommand(line: string): ParsedExtra | null {
-  const m = line.match(/\bdownload_depot\b\s+(.*)$/i);
+  const m = /\bdownload_depot\b\s+(.*)$/i.exec(line);
   if (!m) return null;
   const args = m[1];
   const small = [...args.matchAll(SMALL_ID_RE)].map((x) => x[0]);
-  const big = args.match(MANIFEST_ID_RE);
+  const big = MANIFEST_ID_RE.exec(args);
   if (!big) return null;
   const manifest_id = big[0];
   const beforeManifest = args.slice(0, big.index ?? 0);

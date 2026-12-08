@@ -7,7 +7,6 @@ import {
   fetchManifestDiffTargets,
   type AppInfo,
   type ExtraManifestEntry,
-  type GameInfo,
   type ManifestRef,
   type ManifestStatusEntry,
 } from "../data/api";
@@ -276,7 +275,7 @@ export function CompareMenu({
   const bundleVersionByKey = useMemo(() => {
     const map = new Map<string, string>();
     candidates.forEach((c, i) => {
-      const data = gameInfoQueries[i]?.data as GameInfo | undefined;
+      const data = gameInfoQueries[i]?.data;
       const v = data?.engine?.engine === "unity" ? data.engine.data.bundle_version : undefined;
       if (v) map.set(c.key, v);
     });
@@ -319,7 +318,7 @@ export function CompareMenu({
         Compare to{count > 0 && <span className="ml-1.5 tabular-nums">({count})</span>}
       </button>
       {open && (
-        <div className="dropdown-panel -right-25 z-10 flex max-h-96 w-128 surface-float">
+        <div className="dropdown-panel -right-25 z-10 flex max-h-96 w-lg surface-float">
           <div className="flex w-56 flex-col border-r border-slate-800">
             {allCandidateBranches.length > 1 && (
               <div className="relative z-20 shrink-0 border-b border-slate-800">

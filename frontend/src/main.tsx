@@ -1,6 +1,6 @@
 import ReactDOM from "react-dom/client";
 import { RouterProvider, createRouter } from "@tanstack/react-router";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { libraryQuery } from "./data/library";
 import { applyPreload, leaveInitialPage } from "./data/preload";
 import { createQueryClient } from "./data/queryClient";
@@ -20,7 +20,7 @@ const router = createRouter({
   scrollRestoration: true,
   parseSearch,
   stringifySearch,
-  context: { queryClient } as { queryClient: QueryClient },
+  context: { queryClient },
 });
 
 router.subscribe("onBeforeNavigate", (event) => {

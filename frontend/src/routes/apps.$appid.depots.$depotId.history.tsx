@@ -234,9 +234,7 @@ function DepotHistoryPage() {
       {ready && filtered.length > 0 && historyQuery.isPending && (
         <p className="text-sm text-slate-400">Loading…</p>
       )}
-      {historyQuery.error && (
-        <ErrorBox title="History failed" error={historyQuery.error as Error} />
-      )}
+      {historyQuery.error && <ErrorBox title="History failed" error={historyQuery.error} />}
 
       {entries.length > 0 && (
         <table className="text-left text-sm">

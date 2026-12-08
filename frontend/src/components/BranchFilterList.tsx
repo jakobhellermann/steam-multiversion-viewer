@@ -62,7 +62,7 @@ export function BranchFilterList({
                 aria-label={`Show only ${name}`}
                 className="px-3 py-1 text-slate-500 hover:text-sky-400"
               >
-                <Focus className="h-3.5 w-3.5" />
+                <Focus className="size-3.5" />
               </button>
             </li>
           );

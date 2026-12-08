@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import type { AppInfo, DepotEntry, ExtraManifestEntry } from "./api";
 import { depotManifestRefs, manifestRefOf } from "./useDepotManifests";
 
-function depot(depotId: number, manifests: Array<[string, string]>): DepotEntry {
+function depot(depotId: number, manifests: [string, string][]): DepotEntry {
   return {
     depot_id: depotId,
     oslist: null,

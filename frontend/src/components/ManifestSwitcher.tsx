@@ -6,7 +6,6 @@ import {
   fetchGameInfo,
   type AppInfo,
   type ExtraManifestEntry,
-  type GameInfo,
   type ManifestStatusEntry,
 } from "../data/api";
 import { formatDate } from "../lib/format";
@@ -105,7 +104,7 @@ export function ManifestSwitcher({
   const versionByKey = useMemo(() => {
     const map = new Map<string, string>();
     visible.forEach((m, i) => {
-      const data = gameInfoQueries[i]?.data as GameInfo | undefined;
+      const data = gameInfoQueries[i]?.data;
       const v = data?.engine?.engine === "unity" ? data.engine.data.bundle_version : undefined;
       if (v) map.set(`${m.manifestId}|${m.branch}`, v);
     });

@@ -7,7 +7,6 @@ import {
   fetchStore,
   prune,
   prunePreview,
-  type OwnedGame,
   type StoreApp,
   type StoreManifest,
   type StoreManifestRef,
@@ -37,7 +36,7 @@ function StorePage() {
 
   const names = useMemo(() => {
     const map = new Map<number, string>();
-    for (const g of (library.data ?? []) as OwnedGame[]) map.set(g.appid, g.name);
+    for (const g of library.data ?? []) map.set(g.appid, g.name);
     return map;
   }, [library.data]);
 
@@ -170,7 +169,7 @@ function StorePage() {
       </div>
 
       {store.isPending && <p className="text-slate-400">Loading…</p>}
-      {store.error && <ErrorBox title="Failed to load store" error={store.error as Error} />}
+      {store.error && <ErrorBox title="Failed to load store" error={store.error} />}
 
       {store.data && appsWithChunks.length === 0 && (
         <p className="text-slate-400">No downloaded content.</p>
@@ -218,7 +217,7 @@ function StorePage() {
 
       {mutation.error && (
         <div className="mt-4">
-          <ErrorBox title="Prune failed" error={mutation.error as Error} />
+          <ErrorBox title="Prune failed" error={mutation.error} />
         </div>
       )}
 

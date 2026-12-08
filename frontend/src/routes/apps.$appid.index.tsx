@@ -42,13 +42,13 @@ function AppDetail() {
   return (
     <div className="mx-auto max-w-4xl p-8">
       {query.isPending && <p className="text-slate-400">Loading…</p>}
-      {query.error && <ErrorBox title="Failed to load app info" error={query.error as Error} />}
+      {query.error && <ErrorBox title="Failed to load app info" error={query.error} />}
       {query.data && (
         <AppDetailBody
           info={query.data}
           extras={extraQuery.data ?? []}
           statuses={statusQuery.data}
-          statusError={statusQuery.error as Error | null}
+          statusError={statusQuery.error}
         />
       )}
     </div>
@@ -816,9 +816,7 @@ function ImportExtrasModal({
               </ul>
             </div>
           )}
-          {save.error && (
-            <p className="text-xs text-red-300">Save failed: {(save.error as Error).message}</p>
-          )}
+          {save.error && <p className="text-xs text-red-300">Save failed: {save.error.message}</p>}
         </div>
         <footer className="flex items-center gap-2 border-t border-slate-800 px-4 py-3">
           <span className="text-xs text-slate-500">

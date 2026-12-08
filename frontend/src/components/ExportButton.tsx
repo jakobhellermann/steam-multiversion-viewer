@@ -76,7 +76,7 @@ export function ExportButton({
     return () => window.clearTimeout(t);
   }, [finished]);
 
-  const error = shown?.error ?? (start.error as Error | null)?.message;
+  const error = shown?.error ?? start.error?.message;
 
   return (
     <div className="ml-auto text-right">

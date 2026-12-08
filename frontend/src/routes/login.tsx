@@ -108,7 +108,7 @@ function CredentialsForm() {
         {mutation.isPending ? "Starting…" : "Sign in"}
       </button>
 
-      {mutation.error && <ErrorBox title="Login failed" error={mutation.error as Error} />}
+      {mutation.error && <ErrorBox title="Login failed" error={mutation.error} />}
     </form>
   );
 }
@@ -172,9 +172,7 @@ function PendingPanel({ pending }: { pending: NonNullable<AuthStatus["pending"]>
             {codeMutation.isPending ? "Submitting…" : "Submit code"}
           </button>
         </form>
-        {codeMutation.error && (
-          <ErrorBox title="Could not submit" error={codeMutation.error as Error} />
-        )}
+        {codeMutation.error && <ErrorBox title="Could not submit" error={codeMutation.error} />}
       </div>
     );
   }

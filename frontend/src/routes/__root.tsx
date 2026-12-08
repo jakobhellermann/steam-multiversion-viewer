@@ -35,9 +35,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootComponent() {
   const queryClient = useQueryClient();
-  useServerEvent("auth", (status) =>
-    queryClient.setQueryData(queryKeys.auth(), status as AuthStatus),
-  );
+  useServerEvent("auth", (status) => queryClient.setQueryData(queryKeys.auth(), status));
   // `--app-header-h` lets routes fill the remaining viewport.
   const headerRef = useRef<HTMLElement | null>(null);
   // Before the first paint, so consumers never render with their fallback height.

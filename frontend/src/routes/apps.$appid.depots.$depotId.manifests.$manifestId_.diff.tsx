@@ -279,12 +279,8 @@ function DiffPage() {
         </p>
       </div>
 
-      {baseView.error && (
-        <ErrorBox title="Failed to load base file" error={baseView.error as Error} />
-      )}
-      {targetView.error && (
-        <ErrorBox title="Failed to load target file" error={targetView.error as Error} />
-      )}
+      {baseView.error && <ErrorBox title="Failed to load base file" error={baseView.error} />}
+      {targetView.error && <ErrorBox title="Failed to load target file" error={targetView.error} />}
       {missing != null && (
         <p className="text-sm text-amber-300">
           The file is missing from the {missing} manifest — nothing to diff.
