@@ -78,7 +78,7 @@ function FileHistoryPage() {
           statuses={statusQuery.data}
           onSelect={(mid, br) => {
             // Node ids are path-based and stay valid across manifests.
-            navigate({
+            void navigate({
               params: { appid: appidParam, depotId: depotIdParam, manifestId: mid },
               search: {
                 branch: br === "public" ? undefined : br,

@@ -11,7 +11,7 @@ export function useServerEvent(name: string, onEvent: (data: unknown) => void) {
   useEffect(() => {
     // EventSource reconnects on its own after errors.
     source ??= new EventSource("/api/events");
-    const listener = (e: MessageEvent) => handler.current(JSON.parse(e.data));
+    const listener = (e: MessageEvent<string>) => handler.current(JSON.parse(e.data));
     source.addEventListener(name, listener);
     subscribers++;
     return () => {

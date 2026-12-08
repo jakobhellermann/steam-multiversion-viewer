@@ -1,7 +1,7 @@
 // TODO(ai-review): review for style and correctness
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 
 import {
   fetchStore,
@@ -15,6 +15,7 @@ import { Bytes } from "../components/Bytes";
 import { ErrorBox } from "../components/ErrorBox";
 import { useLibrary } from "../data/library";
 import { formatBytes, formatDate } from "../lib/format";
+import { useDebouncedValue } from "../lib/useDebouncedValue";
 
 export const Route = createFileRoute("/store")({ component: StorePage });
 
@@ -107,29 +108,21 @@ function StorePage() {
     });
 
   // Shared chunks make freed bytes non-additive, so only multiple selections ask the server.
-  const [manifestFreed, setManifestFreed] = useState(0);
-  useEffect(() => {
-    if (selected.size === 0) {
-      setManifestFreed(0);
-      return;
-    }
-    if (selected.size === 1) {
-      const [key] = selected;
-      setManifestFreed(uniqueByKey.get(key) ?? 0);
-      return;
-    }
-    const free_chunks = [...selected].map(refFromKey);
-    let cancelled = false;
-    const t = setTimeout(() => {
-      prunePreview({ free_chunks }).then((r) => {
-        if (!cancelled) setManifestFreed(r.freed_bytes);
-      });
-    }, 200);
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
-    };
-  }, [selected, uniqueByKey]);
+  const previewSelection = useDebouncedValue(selected, 200);
+  const preview = useQuery({
+    queryKey: ["prune-preview", [...previewSelection].sort()],
+    queryFn: () => prunePreview({ free_chunks: [...previewSelection].map(refFromKey) }),
+    enabled: previewSelection.size > 1,
+    // A prune changes the answer for the same selection.
+    staleTime: 0,
+    placeholderData: keepPreviousData,
+  });
+  const manifestFreed =
+    selected.size === 0
+      ? 0
+      : selected.size === 1
+        ? (uniqueByKey.get([...selected][0]) ?? 0)
+        : (preview.data?.freed_bytes ?? 0);
 
   const unrefBytes = store.data?.unreferenced.bytes ?? 0;
   const totalFreed = manifestFreed + (includeUnreferenced ? unrefBytes : 0);
@@ -215,6 +208,11 @@ function StorePage() {
         />
       )}
 
+      {preview.error && (
+        <div className="mt-4">
+          <ErrorBox title="Failed to compute freed size" error={preview.error} />
+        </div>
+      )}
       {mutation.error && (
         <div className="mt-4">
           <ErrorBox title="Prune failed" error={mutation.error} />

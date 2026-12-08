@@ -31,7 +31,7 @@ export function MountToggle() {
       }
       // ProjFS was off: the backend ran the enable prompt instead of mounting.
       setInfo(projfsMessage(r.outcome));
-      qc.invalidateQueries({ queryKey: queryKeys.mountStatus() });
+      void qc.invalidateQueries({ queryKey: queryKeys.mountStatus() });
     },
     // The backend state may have diverged from ours; refetch before the next click.
     onError: () => qc.invalidateQueries({ queryKey: queryKeys.mountStatus() }),

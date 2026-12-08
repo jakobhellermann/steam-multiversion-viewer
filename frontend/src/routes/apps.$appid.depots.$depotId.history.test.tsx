@@ -258,7 +258,7 @@ describe("depot history route", () => {
         `/api/apps/${APPID}/depots/${DEPOT}/manifests/:manifestId/structured-diff-filter`,
         ({ params, request }) => {
           const target = new URL(request.url).searchParams.get("target_manifest_id");
-          requested.push(`${params.manifestId}→${target}`);
+          requested.push(`${String(params.manifestId)}→${target}`);
           return pending[requested.length - 1].then((body) => HttpResponse.json(body));
         },
       ),

@@ -81,7 +81,7 @@ function ManifestDetail() {
   );
   const setDiffTargets = useCallback(
     (next: Set<string>) => {
-      navigate({
+      void navigate({
         search: (prev) => ({
           ...prev,
           compare_to: next.size === 0 ? undefined : [...next].join(","),
@@ -112,15 +112,15 @@ function ManifestDetail() {
   });
   const prefetchManifest = useCallback(
     (targetManifestId: string, targetBranch: string) => {
-      queryClient.prefetchQuery({
+      void queryClient.prefetchQuery({
         queryKey: queryKeys.manifestInfo(appid, depotId, targetManifestId, targetBranch),
         queryFn: () => fetchManifestInfo(appid, depotId, targetManifestId, targetBranch),
       });
-      queryClient.prefetchQuery({
+      void queryClient.prefetchQuery({
         queryKey: queryKeys.manifestFiles(appid, depotId, targetManifestId, targetBranch),
         queryFn: () => fetchManifestFiles(appid, depotId, targetManifestId, targetBranch),
       });
-      queryClient.prefetchQuery({
+      void queryClient.prefetchQuery({
         queryKey: queryKeys.gameInfo(appid, depotId, targetManifestId),
         queryFn: () => fetchGameInfo(appid, depotId, targetManifestId, targetBranch),
       });
@@ -170,7 +170,7 @@ function ManifestDetail() {
           extras={extraQuery.data ?? []}
           statuses={statusQuery.data}
           onSelect={(mid, br) =>
-            navigate({
+            void navigate({
               params: { appid: appidParam, depotId: depotIdParam, manifestId: mid },
               search: { branch: br === "public" ? undefined : br },
             })
@@ -392,7 +392,7 @@ function FilesPanel({
   );
   const setExtFilter = useCallback(
     (next: Set<string>) => {
-      navigate({
+      void navigate({
         search: (prev) => ({
           ...prev,
           ext: next.size === 0 ? undefined : [...next].sort().join(","),
@@ -468,7 +468,7 @@ function FilesPanel({
   const deepCompare = search.deep ?? false;
   const setDeepCompare = useCallback(
     (next: boolean) => {
-      navigate({
+      void navigate({
         search: (prev) => ({ ...prev, deep: next ? true : undefined }),
         replace: true,
         resetScroll: false,

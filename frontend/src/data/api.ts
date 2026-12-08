@@ -46,7 +46,7 @@ export type DepotManifest = {
 async function extractErrorMessage(r: Response): Promise<string> {
   let message = `${r.status} ${r.statusText}`;
   try {
-    const body = await r.json();
+    const body = (await r.json()) as { error?: unknown } | null;
     if (body && typeof body.error === "string") message = body.error;
   } catch {
     const text = await r.text().catch(() => "");
@@ -55,12 +55,14 @@ async function extractErrorMessage(r: Response): Promise<string> {
   return message;
 }
 
+/// Parses a successful response as `T`; throws the backend's error message otherwise.
+async function readJson<T>(r: Response): Promise<T> {
+  if (!r.ok) throw new Error(await extractErrorMessage(r));
+  return (await r.json()) as T;
+}
+
 async function getJson<T>(path: string): Promise<T> {
-  const r = await fetch(path);
-  if (!r.ok) {
-    throw new Error(await extractErrorMessage(r));
-  }
-  return r.json();
+  return readJson(await fetch(path));
 }
 
 export function fetchLibrary(): Promise<OwnedGame[]> {
@@ -97,8 +99,7 @@ export async function login(credentials: {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(credentials),
   });
-  if (!r.ok) throw new Error(await extractErrorMessage(r));
-  return r.json();
+  return readJson(r);
 }
 
 /** Only for typed codes: a mobile-app confirmation completes the login without a call. */
@@ -108,14 +109,12 @@ export async function submitLoginCode(code: string): Promise<AuthStatus> {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ code }),
   });
-  if (!r.ok) throw new Error(await extractErrorMessage(r));
-  return r.json();
+  return readJson(r);
 }
 
 export async function logout(): Promise<AuthStatus> {
   const r = await fetch("/api/auth/logout", { method: "POST" });
-  if (!r.ok) throw new Error(await extractErrorMessage(r));
-  return r.json();
+  return readJson(r);
 }
 
 export function fetchAppInfo(appid: AppId): Promise<AppInfo> {
@@ -164,8 +163,7 @@ export type ExtraManifestEntry = {
 
 export async function fetchExtraManifests(appid: AppId): Promise<ExtraManifestEntry[]> {
   const r = await fetch(`/api/apps/${appid}/extra_manifests`);
-  if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
-  return r.json();
+  return readJson(r);
 }
 
 export async function putExtraManifests(
@@ -177,8 +175,7 @@ export async function putExtraManifests(
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ entries }),
   });
-  if (!r.ok) throw new Error(await extractErrorMessage(r));
-  return r.json();
+  return readJson(r);
 }
 
 export async function deleteExtraManifest(
@@ -189,8 +186,7 @@ export async function deleteExtraManifest(
   const r = await fetch(`/api/apps/${appid}/extra_manifests/${depotId}/${manifestId}`, {
     method: "DELETE",
   });
-  if (!r.ok) throw new Error(await extractErrorMessage(r));
-  return r.json();
+  return readJson(r);
 }
 
 /// Unified diff of the transformed text (e.g. decompiled C# for .dll), null for untransformable binaries.
@@ -236,8 +232,7 @@ export async function fetchManifestDiff(
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ base, others }),
   });
-  if (!r.ok) throw new Error(await extractErrorMessage(r));
-  const body: { entries: ManifestDiffEntry[] } = await r.json();
+  const body = await readJson<{ entries: ManifestDiffEntry[] }>(r);
   return body.entries;
 }
 
@@ -258,8 +253,7 @@ export async function fetchManifestDiffDeep(
     `/api/apps/${appid}/depots/${base.depot_id}/manifests/${base.manifest_id}/structured-diff-filter?${qs}`,
     { signal },
   );
-  if (!r.ok) throw new Error(await extractErrorMessage(r));
-  const body: { entries: ManifestDiffEntry[] } = await r.json();
+  const body = await readJson<{ entries: ManifestDiffEntry[] }>(r);
   return body.entries;
 }
 
@@ -293,8 +287,7 @@ export async function fetchManifestDiffTargets(
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ base, others, query }),
   });
-  if (!r.ok) throw new Error(await extractErrorMessage(r));
-  const body: { matching_targets: ManifestDiffTarget[] } = await r.json();
+  const body = await readJson<{ matching_targets: ManifestDiffTarget[] }>(r);
   return body.matching_targets;
 }
 
@@ -318,8 +311,7 @@ export async function fetchFileDiffTargets(
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ base, others, path }),
   });
-  if (!r.ok) throw new Error(await extractErrorMessage(r));
-  const body: { statuses: FileDiffTargetStatus[] } = await r.json();
+  const body = await readJson<{ statuses: FileDiffTargetStatus[] }>(r);
   return body.statuses;
 }
 
@@ -338,8 +330,7 @@ export async function fetchManifestStatuses(
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ manifests }),
   });
-  if (!r.ok) throw new Error(await extractErrorMessage(r));
-  return r.json();
+  return readJson(r);
 }
 
 export type ManifestInfo = {
@@ -454,8 +445,7 @@ export async function fetchFileHistory(
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ current, previous, path, node_id: nodeId }),
   });
-  if (!r.ok) throw new Error(await extractErrorMessage(r));
-  return r.json();
+  return readJson(r);
 }
 
 export async function fetchManifestHistory(
@@ -467,8 +457,7 @@ export async function fetchManifestHistory(
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ manifests }),
   });
-  if (!r.ok) throw new Error(await extractErrorMessage(r));
-  return r.json();
+  return readJson(r);
 }
 
 /// Null when the file has no structured view; fall back to the text diff.
@@ -491,8 +480,7 @@ export async function fetchStructuredDiff(
     `/api/apps/${appid}/depots/${baseDepotId}/manifests/${baseManifestId}/file/structured-diff?${qs}`,
   );
   if (r.status === 415) return null;
-  if (!r.ok) throw new Error(await extractErrorMessage(r));
-  return r.json();
+  return readJson(r);
 }
 
 /// `nodeId` is the raw diff-tree id; its prefix (`base:`, `target:`, `mod:`, none) selects the sides.
@@ -516,8 +504,7 @@ export async function fetchStructuredDiffNode(
   const r = await fetch(
     `/api/apps/${appid}/depots/${baseDepotId}/manifests/${baseManifestId}/file/structured-diff/node?${qs}`,
   );
-  if (!r.ok) throw new Error(await extractErrorMessage(r));
-  return r.json();
+  return readJson(r);
 }
 
 /// Texture2D node as PNG.
@@ -544,8 +531,7 @@ export async function fetchFileStructured(
   const r = await fetch(
     `/api/apps/${appid}/depots/${depotId}/manifests/${manifestId}/file/structured?${qs}`,
   );
-  if (!r.ok) throw new Error(await extractErrorMessage(r));
-  return r.json();
+  return readJson(r);
 }
 
 export async function fetchStructuredNodeContent(
@@ -560,8 +546,7 @@ export async function fetchStructuredNodeContent(
   const r = await fetch(
     `/api/apps/${appid}/depots/${depotId}/manifests/${manifestId}/file/structured/node?${qs}`,
   );
-  if (!r.ok) throw new Error(await extractErrorMessage(r));
-  return r.json();
+  return readJson(r);
 }
 
 export function fetchFileView(
@@ -624,8 +609,7 @@ export async function fetchFileViewOptional(
   const qs = new URLSearchParams({ branch, path });
   const r = await fetch(`/api/apps/${appid}/depots/${depotId}/manifests/${manifestId}/file?${qs}`);
   if (r.status === 404) return null;
-  if (!r.ok) throw new Error(await extractErrorMessage(r));
-  return r.json();
+  return readJson(r);
 }
 
 export type ManifestFiles = {
@@ -689,8 +673,7 @@ export async function patchConfig(patch: {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(patch),
   });
-  if (!r.ok) throw new Error(await extractErrorMessage(r));
-  return r.json();
+  return readJson(r);
 }
 
 export type MountStatus = { state: "idle" } | { state: "mounted"; mountpoint: string };
@@ -708,14 +691,12 @@ export type StartMountResult =
 
 export async function startMount(): Promise<StartMountResult> {
   const r = await fetch("/api/mount/start", { method: "POST" });
-  if (!r.ok) throw new Error(await extractErrorMessage(r));
-  return r.json();
+  return readJson(r);
 }
 
 export async function stopMount(): Promise<MountStatus> {
   const r = await fetch("/api/mount/stop", { method: "POST" });
-  if (!r.ok) throw new Error(await extractErrorMessage(r));
-  return r.json();
+  return readJson(r);
 }
 
 export type DownloadStats = {
@@ -751,17 +732,7 @@ export async function downloadManifest(
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!r.ok) {
-    let message = `${r.status} ${r.statusText}`;
-    try {
-      const j = await r.json();
-      if (j && typeof j.error === "string") message = j.error;
-    } catch {
-      /* ignore */
-    }
-    throw new Error(message);
-  }
-  return r.json();
+  return readJson(r);
 }
 
 export function fetchDownloads(): Promise<DownloadStats> {
@@ -799,8 +770,7 @@ export async function exportManifest(
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!r.ok) throw new Error(await extractErrorMessage(r));
-  return r.json();
+  return readJson(r);
 }
 
 export function fetchExportStatus(): Promise<ExportStatus> {
@@ -809,14 +779,12 @@ export function fetchExportStatus(): Promise<ExportStatus> {
 
 export async function cancelExport(): Promise<ExportStatus> {
   const r = await fetch("/api/export/cancel", { method: "POST" });
-  if (!r.ok) throw new Error(await extractErrorMessage(r));
-  return r.json();
+  return readJson(r);
 }
 
 export async function cancelDownloads(): Promise<DownloadStats> {
   const r = await fetch("/api/downloads/cancel", { method: "POST" });
-  if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
-  return r.json();
+  return readJson(r);
 }
 
 export function fetchManifestFiles(
@@ -881,8 +849,7 @@ export async function prunePreview(body: PruneRequest): Promise<PruneResult> {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!r.ok) throw new Error(await extractErrorMessage(r));
-  return r.json();
+  return readJson(r);
 }
 
 export async function prune(body: PruneRequest): Promise<PruneResult> {
@@ -891,6 +858,5 @@ export async function prune(body: PruneRequest): Promise<PruneResult> {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!r.ok) throw new Error(await extractErrorMessage(r));
-  return r.json();
+  return readJson(r);
 }

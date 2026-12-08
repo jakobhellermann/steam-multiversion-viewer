@@ -11,7 +11,7 @@ export const Route = createFileRoute("/settings")({ component: SettingsPage });
 function SettingsPage() {
   const qc = useQueryClient();
   const query = useQuery({ queryKey: queryKeys.config(), queryFn: fetchConfig });
-  const onSaved = () => qc.invalidateQueries({ queryKey: queryKeys.config() });
+  const onSaved = () => void qc.invalidateQueries({ queryKey: queryKeys.config() });
 
   return (
     <div className="mx-auto max-w-4xl p-8">

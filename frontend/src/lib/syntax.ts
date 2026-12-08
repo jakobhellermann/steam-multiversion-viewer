@@ -23,14 +23,12 @@ let highlighterPromise: Promise<HighlighterCore> | null = null;
 
 /// App-wide shiki highlighter, without grammars until `ensureLang`.
 export function getHighlighter(): Promise<HighlighterCore> {
-  if (!highlighterPromise) {
-    highlighterPromise = createHighlighterCore({
-      themes: [import("@shikijs/themes/github-dark")],
-      langs: [],
-      // avoids the ~600KB oniguruma wasm chunk
-      engine: createJavaScriptRegexEngine(),
-    });
-  }
+  highlighterPromise ??= createHighlighterCore({
+    themes: [import("@shikijs/themes/github-dark")],
+    langs: [],
+    // avoids the ~600KB oniguruma wasm chunk
+    engine: createJavaScriptRegexEngine(),
+  });
   return highlighterPromise;
 }
 

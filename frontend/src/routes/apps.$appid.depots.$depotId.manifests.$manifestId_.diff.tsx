@@ -144,7 +144,7 @@ function DiffPage() {
     const hash = selectedHash(side);
     if (!hash) return;
     e.preventDefault();
-    navigate({
+    void navigate({
       to: "/apps/$appid/depots/$depotId/manifests/$manifestId/file",
       params: { appid: appidParam, depotId: dest.depotId, manifestId: dest.manifestId },
       search: { branch: dest.branch === "public" ? undefined : dest.branch, path },
@@ -189,7 +189,7 @@ function DiffPage() {
             // Only the target stays, so keep the selection via its target-side id.
             const raw = decodeURIComponent(window.location.hash.replace(/^#/, ""));
             const hash = raw ? qualifyRefForSide(raw, "target") : undefined;
-            navigate({
+            void navigate({
               params: { appid: appidParam, depotId: depotIdParam, manifestId: mid },
               search: {
                 branch: br === "public" ? undefined : br,

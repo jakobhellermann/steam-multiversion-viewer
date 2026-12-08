@@ -11,7 +11,9 @@ vi.mock("@tanstack/react-router-devtools", () => ({
 
 // The test DOM has no EventSource; routes get no server events.
 class SilentEventSource extends EventTarget {
-  close() {}
+  close() {
+    // nothing was opened
+  }
 }
 globalThis.EventSource ??= SilentEventSource as unknown as typeof EventSource;
 

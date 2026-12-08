@@ -77,8 +77,7 @@ export function HistoryView({
   const [lastProgress, setLastProgress] = useState<FileHistoryProgress | null>(null);
   useServerEvent("file_history_progress", (data) => setLastProgress(data as FileHistoryProgress));
   const progress =
-    lastProgress &&
-    lastProgress.current.depot_id === current.depot_id &&
+    lastProgress?.current.depot_id === current.depot_id &&
     lastProgress.current.manifest_id === current.manifest_id &&
     lastProgress.current.branch === current.branch &&
     lastProgress.path === path &&

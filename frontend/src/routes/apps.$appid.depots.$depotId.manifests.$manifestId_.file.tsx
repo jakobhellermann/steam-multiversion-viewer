@@ -121,7 +121,7 @@ function FileViewPage() {
   );
   const setDiffTargets = useCallback(
     (next: Set<string>) => {
-      navigate({
+      void navigate({
         search: (prev) => ({
           ...prev,
           compare_to: next.size === 0 ? undefined : [...next].join(","),
@@ -183,7 +183,7 @@ function FileViewPage() {
   const download = useMutation({
     mutationFn: () => downloadManifest(appid, depotId, manifestId, { branch, paths: [path] }),
     onSuccess: () => {
-      queryClient.invalidateQueries({
+      void queryClient.invalidateQueries({
         queryKey: queryKeys.fileView(appid, depotId, manifestId, branch, path),
       });
     },
@@ -218,7 +218,7 @@ function FileViewPage() {
           onSelect={(mid, br) => {
             // The hash holds the selected structured-view node.
             const hash = decodeURIComponent(window.location.hash.replace(/^#/, "")) || undefined;
-            navigate({
+            void navigate({
               params: { appid: appidParam, depotId: depotIdParam, manifestId: mid },
               search: { ...search, branch: br === "public" ? undefined : br },
               hash,

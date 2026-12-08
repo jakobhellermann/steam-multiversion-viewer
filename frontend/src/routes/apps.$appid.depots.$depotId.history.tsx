@@ -73,8 +73,8 @@ function DepotHistoryPage() {
   const setDeepCompare = (next: boolean) => {
     deepPausedRef.current = !next;
     // Aborting makes the backend drop the running sweep.
-    if (!next) queryClient.cancelQueries({ queryKey: ["history-deep-sweep", appid] });
-    navigate({
+    if (!next) void queryClient.cancelQueries({ queryKey: ["history-deep-sweep", appid] });
+    void navigate({
       search: (prev) => ({ ...prev, deep: next ? true : undefined }),
       replace: true,
       resetScroll: false,
@@ -141,7 +141,7 @@ function DepotHistoryPage() {
   useEffect(() => {
     deepPausedRef.current = !deepCompare;
     if (deepCompare) {
-      queryClient.invalidateQueries({ queryKey: ["history-deep-sweep", appid] });
+      void queryClient.invalidateQueries({ queryKey: ["history-deep-sweep", appid] });
     }
   }, [deepCompare, appid, queryClient]);
   // Rows only read; the sweep decides what is fetched.

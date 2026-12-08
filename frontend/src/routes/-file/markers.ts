@@ -78,7 +78,7 @@ function withSide(ref: string, side: "base" | "target" | undefined): string {
 }
 
 function applyMarkers(html: string, renderers: Renderers): string {
-  return html.replace(MARKER_RE, (whole, type, payload) => {
+  return html.replace(MARKER_RE, (whole: string, type: string, payload: string) => {
     switch (type) {
       case "pptr":
         return renderers.pptr(payload);

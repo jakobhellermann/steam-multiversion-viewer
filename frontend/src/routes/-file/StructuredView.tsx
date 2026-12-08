@@ -196,7 +196,7 @@ export function Tree({
   // search reducer types collapse to `never` without a concrete route, hence the casts
   const setQuery = useCallback(
     (next: string) => {
-      navigate({
+      void navigate({
         to: ".",
         search: ((prev: Record<string, string | undefined>) => ({
           ...prev,
@@ -210,7 +210,7 @@ export function Tree({
   const setFacet = useCallback(
     (key: string, values: Set<string>) => {
       const param = `f.${key}` as const;
-      navigate({
+      void navigate({
         to: ".",
         search: ((prev: Record<string, string | undefined>) => ({
           ...prev,
@@ -476,7 +476,7 @@ export function Tree({
   const activateRow = useCallback(
     (id: string) => {
       const row = visibleRows.find((r) => r.node.id === id);
-      const hasChildren = row != null && row.hasVisibleChildren;
+      const hasChildren = row?.hasVisibleChildren ?? false;
       const wasSelected = id === focusedId;
       const isExpanded = effectiveExpanded.has(id);
       // replaceState: a history entry per row would flood back/forward
