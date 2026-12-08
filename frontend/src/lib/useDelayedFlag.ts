@@ -4,12 +4,12 @@ import { useEffect, useState } from "react";
 export function useDelayedFlag(active: boolean, delayMs: number): boolean {
   const [elapsed, setElapsed] = useState(false);
   useEffect(() => {
-    if (!active) {
-      setElapsed(false);
-      return;
-    }
+    if (!active) return;
     const t = setTimeout(() => setElapsed(true), delayMs);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+      setElapsed(false);
+    };
   }, [active, delayMs]);
   return active && elapsed;
 }

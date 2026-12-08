@@ -1,5 +1,5 @@
 // TODO(ai-review): review for style and correctness
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   useElementScrollRestoration,
@@ -15,7 +15,6 @@ import {
   structuredNodeImageUrl,
   type NodeStatus,
   type StructuredNode,
-  type TextLink,
 } from "../../data/api";
 import { Loader2 } from "lucide-react";
 
@@ -357,6 +356,7 @@ export function Tree({
   const previewScrollEntry = useElementScrollRestoration({ id: previewScrollId });
   const previewRef = useRef<HTMLDivElement | null>(null);
   // expanded scenes reach ~8k rows
+  // eslint-disable-next-line react-hooks/incompatible-library -- skipping compilation is the safe handling
   const virtualizer = useVirtualizer({
     count: visibleRows.length,
     getScrollElement: () => treeRef.current,
@@ -1019,33 +1019,16 @@ export function NodeContentPanel({
       ),
     enabled: !showMedia,
     staleTime: Infinity,
+    // Shows the previous node's result while the next one loads.
+    placeholderData: keepPreviousData,
   });
 
   const showSpinner = useDelayedFlag(!showMedia && content.isFetching, NODE_SPINNER_DELAY_MS);
 
-  // Shows the previous node's result while the next one loads.
-  type Settled =
-    | { kind: "ok"; text: string; mime: string; links: TextLink[] | undefined }
-    | { kind: "err"; message: string };
-  const lastSettledRef = useRef<Settled | null>(null);
-  if (content.data) {
-    lastSettledRef.current = {
-      kind: "ok",
-      text: content.data.text,
-      mime: content.data.mime,
-      links: content.data.links,
-    };
-  } else if (content.error) {
-    lastSettledRef.current = {
-      kind: "err",
-      message: content.error instanceof Error ? content.error.message : String(content.error),
-    };
-  }
-  const settled = lastSettledRef.current;
-  const text = settled?.kind === "ok" ? settled.text : "";
-  const mime = settled?.kind === "ok" ? settled.mime : "";
+  const text = content.data?.text ?? "";
+  const mime = content.data?.mime ?? "";
   const postProcess = useMemo(() => makePostProcess(locator, isInTree), [locator, isInTree]);
-  const textLinks = settled?.kind === "ok" ? settled.links : undefined;
+  const textLinks = content.data?.links;
   const codeLinks = useMemo(
     () => (textLinks ? makeCodeLinks(textLinks, { base: locator }, isInTree) : undefined),
     [textLinks, locator, isInTree],
@@ -1108,11 +1091,10 @@ export function NodeContentPanel({
   }
 
   if (showSpinner) return <NodePanelSpinner />;
-  if (!settled) return null;
-  if (settled.kind === "err") {
-    return <p className="text-sm text-red-300">{settled.message}</p>;
+  if (!content.data) {
+    return content.error ? <p className="text-sm text-red-300">{content.error.message}</p> : null;
   }
-  if (settled.text.length === 0) return null;
+  if (text.length === 0) return null;
   return (
     <div
       tabIndex={-1}

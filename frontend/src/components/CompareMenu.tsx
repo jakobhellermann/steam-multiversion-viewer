@@ -75,6 +75,11 @@ export function CompareMenu({
   searchBase?: ManifestRef;
 }) {
   const [open, setOpen] = useState(false);
+  const [branchMenuOpen, setBranchMenuOpen] = useState(false);
+  const closeMenu = () => {
+    setOpen(false);
+    setBranchMenuOpen(false);
+  };
   // The search filter follows the search box, so it is only requested once the trigger is used.
   const [searchWanted, setSearchWanted] = useState(false);
   const [activeDepotId, setActiveDepotId] = useState<number | null>(currentDepotId);
@@ -83,11 +88,11 @@ export function CompareMenu({
     if (!open) return;
     const onDown = (e: MouseEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
-        setOpen(false);
+        closeMenu();
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") closeMenu();
     };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
@@ -124,10 +129,6 @@ export function CompareMenu({
     hideAll: hideAllBranches,
     only: onlyBranch,
   } = useBranchFilter(appInfo.appid, allCandidateBranches);
-  const [branchMenuOpen, setBranchMenuOpen] = useState(false);
-  useEffect(() => {
-    if (!open) setBranchMenuOpen(false);
-  }, [open]);
 
   const others = useMemo<ManifestRef[]>(() => {
     if (!fileContext) return [];
@@ -255,13 +256,6 @@ export function CompareMenu({
     hiddenBranches,
   ]);
 
-  useEffect(() => {
-    if (!open) return;
-    if (!visibleGroups.find((g) => g.depotId === activeDepotId)) {
-      setActiveDepotId(visibleGroups[0]?.depotId ?? null);
-    }
-  }, [open, visibleGroups, activeDepotId]);
-
   const candidates = useMemo(() => visibleGroups.flatMap((g) => g.candidates), [visibleGroups]);
   const gameInfoQueries = useQueries({
     queries: candidates.map((c) => ({
@@ -303,7 +297,7 @@ export function CompareMenu({
     <div ref={rootRef} className="relative">
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => (open ? closeMenu() : setOpen(true))}
         onMouseEnter={() => setSearchWanted(true)}
         onFocus={() => setSearchWanted(true)}
         className={`dropdown-trigger ${

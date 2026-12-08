@@ -112,7 +112,8 @@ function StorePage() {
   const preview = useQuery({
     queryKey: ["prune-preview", [...previewSelection].sort()],
     queryFn: () => prunePreview({ free_chunks: [...previewSelection].map(refFromKey) }),
-    enabled: previewSelection.size > 1,
+    // Also for one manifest, so the step to two keeps showing its value while loading.
+    enabled: previewSelection.size > 0,
     // A prune changes the answer for the same selection.
     staleTime: 0,
     placeholderData: keepPreviousData,

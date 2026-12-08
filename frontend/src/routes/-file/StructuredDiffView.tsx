@@ -1,17 +1,16 @@
 // TODO(ai-review): review for style and correctness
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 
 import {
   fetchStructuredDiff,
   fetchStructuredDiffNode,
   structuredNodeImageUrl,
   type StructuredNode,
-  type TextLink,
 } from "../../data/api";
 import { mediaKindForMime } from "../../lib/mediaKind";
-import { type Lang, langForMime } from "../../lib/syntax";
+import { langForMime } from "../../lib/syntax";
 import { useDelayedFlag } from "../../lib/useDelayedFlag";
 import { HighlightedPre, MediaView } from "./FilePreview";
 import { makeCodeLinks, makeDiffPostProcess, makePostProcess } from "./markers";
@@ -145,19 +144,13 @@ function DiffNodeBody({
     staleTime: Infinity,
     gcTime: Infinity,
     retry: false,
+    // Keeps the previous node's body visible while the next one loads.
+    placeholderData: keepPreviousData,
   });
 
   const showSpinner = useDelayedFlag(enabled && content.isFetching, NODE_SPINNER_DELAY_MS);
 
-  // Keeps the previous node's body visible while the next one loads; query data is per key.
-  type Settled =
-    | { kind: "ok"; lang: Lang | null; text: string; links: TextLink[] }
-    | { kind: "err"; message: string };
-  const lastSettledRef = useRef<Settled | null>(null);
-  if (!enabled) {
-    lastSettledRef.current = null;
-    return null;
-  }
+  if (!enabled) return null;
   if (showMedia && mediaSide && mediaKind) {
     const m = mediaSide.side === "base" ? base : target;
     return (
@@ -170,30 +163,18 @@ function DiffNodeBody({
       />
     );
   }
-  if (content.data) {
-    lastSettledRef.current = {
-      kind: "ok",
-      lang: langForMime(content.data.mime),
-      text: content.data.text,
-      links: content.data.links ?? [],
-    };
-  } else if (content.error) {
-    lastSettledRef.current = {
-      kind: "err",
-      message: content.error instanceof Error ? content.error.message : String(content.error),
-    };
-  }
-  const settled = lastSettledRef.current;
   if (showSpinner) return <NodePanelSpinner />;
-  if (!settled) {
-    return null;
+  if (!content.data) {
+    return content.error ? <p className="text-sm text-red-300">{content.error.message}</p> : null;
   }
-  if (settled.kind === "err") {
-    return <p className="text-sm text-red-300">{settled.message}</p>;
-  }
-  if (settled.text.length === 0) {
+  if (content.data.text.length === 0) {
     return <p className="text-sm text-slate-500">No content.</p>;
   }
+  const settled = {
+    lang: langForMime(content.data.mime),
+    text: content.data.text,
+    links: content.data.links ?? [],
+  };
   const baseLocator: FileLocator = {
     appid,
     depotId: base.depotId,

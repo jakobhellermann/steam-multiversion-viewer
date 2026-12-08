@@ -1,17 +1,16 @@
 // TODO(ai-review): review for style and correctness
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent } from "react";
 
 let source: EventSource | null = null;
 let subscribers = 0;
 
 /// Listens to one named event of the shared `/api/events` stream, open while anything listens.
 export function useServerEvent(name: string, onEvent: (data: unknown) => void) {
-  const handler = useRef(onEvent);
-  handler.current = onEvent;
+  const handler = useEffectEvent(onEvent);
   useEffect(() => {
     // EventSource reconnects on its own after errors.
     source ??= new EventSource("/api/events");
-    const listener = (e: MessageEvent<string>) => handler.current(JSON.parse(e.data));
+    const listener = (e: MessageEvent<string>) => handler(JSON.parse(e.data));
     source.addEventListener(name, listener);
     subscribers++;
     return () => {

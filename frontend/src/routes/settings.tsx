@@ -1,7 +1,7 @@
 // TODO(ai-review): review for style and correctness
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { fetchConfig, patchConfig, type Config, type VibrancyEffect } from "../data/api";
 import { applyVibrancy, vibrancyActive, vibrancySupported } from "../vibrancy";
 import { queryKeys } from "../data/queryKeys";
@@ -46,10 +46,15 @@ function VibrancySection({ config, onSaved }: { config: Config; onSaved: () => v
   const [effect, setEffect] = useState<VibrancyEffect>(config.vibrancy_effect);
   const [tint, setTint] = useState(config.vibrancy_tint);
 
-  useEffect(() => {
+  const [synced, setSynced] = useState(config);
+  if (
+    synced.vibrancy_effect !== config.vibrancy_effect ||
+    synced.vibrancy_tint !== config.vibrancy_tint
+  ) {
+    setSynced(config);
     setEffect(config.vibrancy_effect);
     setTint(config.vibrancy_tint);
-  }, [config.vibrancy_effect, config.vibrancy_tint]);
+  }
 
   const mutation = useMutation({
     mutationFn: (patch: { vibrancy_effect?: VibrancyEffect; vibrancy_tint?: number }) =>
@@ -118,12 +123,19 @@ function SettingsForm({ config, onSaved }: { config: Config; onSaved: () => void
   const [mountByName, setMountByName] = useState(config.mount_by_name);
   const [exportDir, setExportDir] = useState(config.export_dir);
 
-  useEffect(() => {
+  const [synced, setSynced] = useState(config);
+  if (
+    synced.store_root !== config.store_root ||
+    synced.mountpoint !== config.mountpoint ||
+    synced.mount_by_name !== config.mount_by_name ||
+    synced.export_dir !== config.export_dir
+  ) {
+    setSynced(config);
     setStoreRoot(config.store_root);
     setMountpoint(config.mountpoint);
     setMountByName(config.mount_by_name);
     setExportDir(config.export_dir);
-  }, [config.store_root, config.mountpoint, config.mount_by_name, config.export_dir]);
+  }
 
   const mutation = useMutation({
     mutationFn: () =>

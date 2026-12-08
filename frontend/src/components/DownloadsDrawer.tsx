@@ -24,47 +24,18 @@ export function DownloadsDrawer() {
   const [visible, setVisible] = useState(false);
   const activeStartedAt = useRef<number | null>(null);
   useEffect(() => {
-    if (!stats || stats.chunks_total === 0) {
-      activeStartedAt.current = null;
-      setVisible(false);
-      return;
-    }
-    if (!visible && consumeShowImmediately()) {
-      setVisible(true);
-      return;
-    }
-    if (activeNow && activeStartedAt.current == null) {
-      activeStartedAt.current = performance.now();
-    }
     if (visible || !activeNow) return;
     const startedAt = activeStartedAt.current ?? performance.now();
     const remaining = startedAt + VISIBLE_DELAY_MS - performance.now();
-    if (remaining <= 0) {
-      setVisible(true);
-      return;
-    }
-    const t = window.setTimeout(() => setVisible(true), remaining);
+    const t = window.setTimeout(() => setVisible(true), Math.max(0, remaining));
     return () => window.clearTimeout(t);
-  }, [stats, activeNow, visible]);
+  }, [activeNow, visible]);
 
   // idleSince is a timestamp so the countdown bar can animate without a ticker.
   const IDLE_TIMEOUT_MS = 2000;
   const EXIT_DURATION_MS = 250;
   const [idleSince, setIdleSince] = useState<number | null>(null);
   const [exiting, setExiting] = useState(false);
-  useEffect(() => {
-    if (!stats || stats.chunks_total === 0) {
-      setIdleSince(null);
-      setExiting(false);
-      return;
-    }
-    if (activeNow) {
-      setIdleSince(null);
-      setExiting(false);
-      return;
-    }
-    setIdleSince((prev) => prev ?? performance.now());
-  }, [stats, activeNow]);
   useEffect(() => {
     if (idleSince == null) return;
     const remaining = idleSince + IDLE_TIMEOUT_MS - performance.now();
@@ -98,6 +69,24 @@ export function DownloadsDrawer() {
     const s = data as DownloadStats;
     setStats(s);
     const now = performance.now();
+
+    const empty = s.chunks_total === 0;
+    const active = s.chunks_completed + s.chunks_failed < s.chunks_total;
+    if (empty) {
+      activeStartedAt.current = null;
+      setVisible(false);
+    } else if (!visible && consumeShowImmediately()) {
+      setVisible(true);
+    } else if (active) {
+      activeStartedAt.current ??= now;
+    }
+    if (empty || active) {
+      setIdleSince(null);
+      setExiting(false);
+    } else {
+      setIdleSince((prev) => prev ?? now);
+    }
+
     // Cancel zeroes bytes_completed; a shrinking value would give a negative slope.
     if (
       samples.current.length > 0 &&
