@@ -259,6 +259,7 @@ fn setup_logging() -> Result<PathBuf> {
         .map(|d| d.state_dir().unwrap_or_else(|| d.cache_dir()))
         .unwrap_or(Path::new("logs"));
     std::fs::create_dir_all(log_dir)?;
+    delete_old_logs(log_dir, MAX_LOG_FILES - 1)?;
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -281,4 +282,29 @@ fn setup_logging() -> Result<PathBuf> {
         .init();
 
     Ok(log_path)
+}
+
+const MAX_LOG_FILES: usize = 10;
+
+/// Deletes all `app.<ts>.log` files in `dir` except the `keep` newest.
+fn delete_old_logs(dir: &Path, keep: usize) -> Result<()> {
+    let mut logs = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        let ts = path.file_name().and_then(|n| n.to_str()).and_then(|n| {
+            n.strip_prefix("app.")?
+                .strip_suffix(".log")?
+                .parse::<u64>()
+                .ok()
+        });
+        if let Some(ts) = ts {
+            logs.push((ts, path));
+        }
+    }
+
+    logs.sort_unstable_by_key(|(ts, _)| std::cmp::Reverse(*ts));
+    for (_, path) in logs.into_iter().skip(keep) {
+        std::fs::remove_file(path)?;
+    }
+    Ok(())
 }
