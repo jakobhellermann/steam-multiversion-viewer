@@ -99,6 +99,9 @@ fn build_webview(
         .with_back_forward_navigation_gestures(true)
         .with_background_color(PAGE_BACKGROUND);
 
+    // The webview has no browser reload on Ctrl+R, so the page binds it to a Steam refresh.
+    let builder = builder.with_initialization_script("window.__nativeWindow = true;");
+
     // The webview hosts the app; pages outside its origin open in the system browser.
     let builder = builder
         .with_navigation_handler(external_navigation(url))

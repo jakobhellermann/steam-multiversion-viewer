@@ -12,6 +12,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 
 import { DownloadsDrawer } from "../components/DownloadsDrawer";
 import { MountToggle } from "../components/MountToggle";
+import { RefreshToast } from "../components/RefreshToast";
 import { fetchAuthStatus, fetchConfig, logout, type AuthStatus } from "../data/api";
 import { applyVibrancy, vibrancySupported } from "../vibrancy";
 import "../styles.css";
@@ -103,6 +104,7 @@ function RootComponent() {
       </header>
       <Outlet />
       <DownloadsDrawer />
+      <RefreshToast />
       <TanStackDevtools
         config={{ position: "bottom-right" }}
         plugins={[{ name: "TanStack Router", render: <TanStackRouterDevtoolsPanel /> }]}
