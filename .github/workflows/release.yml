@@ -39,7 +39,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libfuse2 file
-      - run: cargo install cargo-packager --locked
+      # unreleased linuxdeploy bump (crabnebula-dev/cargo-packager#492): 0.11.8 ships AppRun as 0744, which appimagetool rejects
+      - run: cargo install cargo-packager --locked --git https://github.com/crabnebula-dev/cargo-packager --rev d3a520ef0
       - if: matrix.ilspycmd
         run: bash scripts/fetch-ilspycmd.sh ${{ matrix.ilspycmd }}
 
