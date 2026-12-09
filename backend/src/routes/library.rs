@@ -17,7 +17,7 @@ use steam_vent_proto::steammessages_player_steamclient::CPlayer_GetOwnedGames_Re
 use tokio::sync::Semaphore;
 use utoipa::{IntoParams, ToSchema};
 
-use crate::http::{ApiError, ImmutableCache};
+use crate::http::ImmutableCache;
 use crate::routes::extra_manifests::{ExtraManifestEntryDto, extra_manifests_of};
 use crate::state::store_index::ManifestStats;
 use crate::state::{AppState, Snapshot};
@@ -577,12 +577,7 @@ async fn statuses_of(
         .collect();
 
     // Manifests on disk come from the in-memory store model; only the rest are opened.
-    let model = {
-        let state = state.clone();
-        tokio::task::spawn_blocking(move || state.store_model())
-            .await
-            .map_err(|e| ApiError::internal(format!("store model task panicked: {e}")))??
-    };
+    let model = state.store_model().await?;
     let mut out = Vec::new();
     let mut unindexed = Vec::new();
     {

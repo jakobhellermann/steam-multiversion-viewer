@@ -155,6 +155,16 @@ async fn unmount_on_signal(state: AppState) {
 async fn start_server(port: u16) -> Result<(SocketAddr, JoinHandle<Result<()>>, AppState)> {
     let state = AppState::init().await?;
 
+    // Every app page's manifest statuses need the store model.
+    tokio::spawn({
+        let state = state.clone();
+        async move {
+            if let Err(err) = state.store_model().await {
+                tracing::error!(message = %err.message, "building store model failed");
+            }
+        }
+    });
+
     // Resume the session saved by the last successful login in the
     // background. Registered as a pending login so the UI shows progress
     // instead of an empty login form. Failures are non-fatal, the user

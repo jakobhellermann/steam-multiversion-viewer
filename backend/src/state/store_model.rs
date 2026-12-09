@@ -37,6 +37,7 @@ pub struct StoreModel {
 
 impl StoreModel {
     pub fn build(store: &DepotStore) -> Result<Self, std::io::Error> {
+        let started = std::time::Instant::now();
         let mut manifests = Vec::new();
         let mut chunk_refs = ChunkMap::<u32>::default();
         let mut chunk_size = ChunkMap::<u64>::default();
@@ -51,25 +52,21 @@ impl StoreModel {
                 }
             };
 
-            let mut seen = HashSet::new();
-            let mut chunks = Vec::new();
+            let mut unique: Vec<_> = m.files.iter().flat_map(|f| f.chunks()).collect();
+            unique.sort_unstable_by_key(|c| c.sha.0);
+            unique.dedup_by(|a, b| a.sha == b.sha);
+
             let mut bytes_total = 0;
             let mut bytes_total_compressed = 0;
-            for file in &m.files {
-                for chunk in file.chunks() {
-                    if seen.insert(chunk.sha) {
-                        chunks.push(chunk.sha);
-                        bytes_total += u64::from(chunk.size_uncompressed);
-                        bytes_total_compressed += u64::from(chunk.size_compressed);
-                        chunk_size
-                            .entry(chunk.sha)
-                            .or_insert_with(|| u64::from(chunk.size_compressed));
-                    }
-                }
+            for chunk in &unique {
+                bytes_total += u64::from(chunk.size_uncompressed);
+                bytes_total_compressed += u64::from(chunk.size_compressed);
+                *chunk_refs.entry(chunk.sha).or_insert(0) += 1;
+                chunk_size
+                    .entry(chunk.sha)
+                    .or_insert_with(|| u64::from(chunk.size_compressed));
             }
-            for sha in &chunks {
-                *chunk_refs.entry(*sha).or_insert(0) += 1;
-            }
+            let chunks = unique.iter().map(|c| c.sha).collect();
             manifests.push(ManifestNode {
                 app_id: AppId(app_id),
                 depot_id: DepotId(depot_id),
@@ -81,6 +78,12 @@ impl StoreModel {
             });
         }
 
+        tracing::info!(
+            manifests = manifests.len(),
+            chunks = chunk_refs.len(),
+            time = ?started.elapsed(),
+            "store model built"
+        );
         Ok(Self {
             manifests,
             chunk_refs,

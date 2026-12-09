@@ -80,7 +80,7 @@ pub struct StoreManifest {
 #[utoipa::path(get, path = "/api/store", tag = "store", responses((status = 200, body = StoreOverview)))]
 #[tracing::instrument(skip_all)]
 pub async fn store_overview(State(state): State<AppState>) -> Result<Json<StoreOverview>> {
-    let model = state.store_model()?;
+    let model = state.store_model().await?;
 
     // Cloned out of the index so the read lock is free before the stat
     // calls: the same process serves the FUSE mount on this runtime.
@@ -243,7 +243,7 @@ pub async fn prune_preview(
     State(state): State<AppState>,
     Json(body): Json<PruneRequest>,
 ) -> Result<Json<PruneResult>> {
-    let model = state.store_model()?;
+    let model = state.store_model().await?;
     // The same chunk sets the prune will delete (freed and orphan sets are
     // disjoint: freed chunks are excluded from the sweep) so preview and
     // result agree even where the frames deviate from the wire size.
@@ -283,7 +283,7 @@ pub async fn prune(
     State(state): State<AppState>,
     Json(body): Json<PruneRequest>,
 ) -> Result<Json<PruneResult>> {
-    let model = state.store_model()?;
+    let model = state.store_model().await?;
     let chunks_root = state.store.chunks_root();
 
     let freed = {

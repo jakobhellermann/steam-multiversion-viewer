@@ -8,7 +8,7 @@ pub mod mount;
 pub mod store_index;
 pub mod store_model;
 
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
 
 use anyhow::{Context, Result};
@@ -61,9 +61,9 @@ pub struct AppState {
     /// In-memory indexes derived from the on-disk store. Updated when new
     /// manifests are fetched.
     pub store_index: Arc<RwLock<StoreIndex>>,
-    /// Derived cache for the store-management routes: built lazily, dropped
-    /// whole on change (never partially updated). See [`store_model`](Self::store_model).
-    store_model: Arc<RwLock<Option<Arc<StoreModel>>>>,
+    /// Derived from the cached manifests; dropped whole when they change.
+    store_model: Arc<RwLock<StoreModelSlot>>,
+    store_model_build: Arc<Mutex<()>>,
     pub downloads: Arc<ChunkService>,
     pub exports: Arc<export::ExportManager>,
     pub extra_manifests: Arc<ExtraManifestsStore>,
@@ -107,7 +107,8 @@ impl AppState {
             initial_config: Arc::new(config.clone()),
             config: Arc::new(ArcSwap::from_pointee(config)),
             store_index,
-            store_model: Arc::new(RwLock::new(None)),
+            store_model: Arc::default(),
+            store_model_build: Arc::default(),
             downloads,
             exports,
             extra_manifests,
@@ -119,37 +120,58 @@ impl AppState {
         })
     }
 
-    /// The current store model (manifest→chunk graph).
-    pub fn store_model(&self) -> Result<Arc<StoreModel>, std::io::Error> {
-        if let Some(model) = self
-            .store_model
-            .read()
-            .expect("store_model poisoned")
-            .as_ref()
-        {
-            return Ok(Arc::clone(model));
+    /// The current store model (manifest→chunk graph), built on a blocking thread if missing.
+    pub async fn store_model(&self) -> Result<Arc<StoreModel>, ApiError> {
+        if let Some(model) = self.built_store_model() {
+            return Ok(model);
         }
-        let mut slot = self.store_model.write().expect("store_model poisoned");
-        if let Some(model) = slot.as_ref() {
-            return Ok(Arc::clone(model));
-        }
-        let model = Arc::new(StoreModel::build(&self.store)?);
-        *slot = Some(Arc::clone(&model));
+
+        let state = self.clone();
+        let model = tokio::task::spawn_blocking(move || state.build_store_model())
+            .await
+            .map_err(|e| ApiError::internal(format!("store model task panicked: {e}")))??;
         Ok(model)
     }
 
-    /// Call whenever the set of cached manifests changes.
+    /// Builds outside the slot's lock, so [`built_store_model`](Self::built_store_model) never
+    /// waits for a build.
+    fn build_store_model(&self) -> Result<Arc<StoreModel>, std::io::Error> {
+        let _building = self
+            .store_model_build
+            .lock()
+            .expect("store_model_build poisoned");
+        if let Some(model) = self.built_store_model() {
+            return Ok(model);
+        }
+
+        let generation = self
+            .store_model
+            .read()
+            .expect("store_model poisoned")
+            .generation;
+        let model = Arc::new(StoreModel::build(&self.store)?);
+        let mut slot = self.store_model.write().expect("store_model poisoned");
+        // An invalidation during the build means `model` may miss a manifest.
+        if slot.generation == generation {
+            slot.model = Some(Arc::clone(&model));
+        }
+        Ok(model)
+    }
+
     /// The store model if it is already built; unlike [`store_model`](Self::store_model) it
     /// never builds one.
     pub fn built_store_model(&self) -> Option<Arc<StoreModel>> {
         self.store_model
             .read()
             .expect("store_model poisoned")
+            .model
             .clone()
     }
 
     pub fn invalidate_store_model(&self) {
-        *self.store_model.write().expect("store_model poisoned") = None;
+        let mut slot = self.store_model.write().expect("store_model poisoned");
+        slot.model = None;
+        slot.generation += 1;
     }
 
     /// The authenticated Steam client, or a `401` error when the user
@@ -234,4 +256,11 @@ impl AppState {
         );
         Ok(snap)
     }
+}
+
+#[derive(Default)]
+struct StoreModelSlot {
+    model: Option<Arc<StoreModel>>,
+    /// Bumped by every invalidation.
+    generation: u64,
 }
