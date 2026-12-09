@@ -268,7 +268,7 @@ fn setup_logging() -> Result<PathBuf> {
     let log_path = log_dir.join(&file_name);
     let file = std::fs::File::create(&log_path)?;
     let file_filter = tracing_subscriber::EnvFilter::new(
-        "steam_multiversion_viewer=debug,transform=debug,steam_vent=debug,steam_vent_depot=debug,steam_depot_vfs=debug,tower_http=info",
+        "steam_multiversion_viewer=debug,transform=debug,steam_vent=debug,steam_vent_depot=debug,steam_depot_vfs=info,tower_http=info",
     );
     let file_layer = tracing_subscriber::fmt::layer()
         .with_writer(std::sync::Mutex::new(file))
