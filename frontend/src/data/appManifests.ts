@@ -21,7 +21,7 @@ import {
 } from "./api";
 import { queryKeys } from "./queryKeys";
 
-/// Preloaded app info can be a last-known copy, refetched once older than the backend's max-age.
+/// Preloaded app info can be a last-known copy from the disk cache.
 export function appInfoQuery(appid: AppId) {
   return queryOptions({
     queryKey: queryKeys.app(appid),

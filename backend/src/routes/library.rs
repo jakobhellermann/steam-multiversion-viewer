@@ -17,7 +17,7 @@ use steam_vent_proto::steammessages_player_steamclient::CPlayer_GetOwnedGames_Re
 use tokio::sync::Semaphore;
 use utoipa::{IntoParams, ToSchema};
 
-use crate::http::{ApiError, CacheSeconds, ImmutableCache};
+use crate::http::{ApiError, ImmutableCache};
 use crate::routes::extra_manifests::{ExtraManifestEntryDto, extra_manifests_of};
 use crate::state::store_index::ManifestStats;
 use crate::state::{AppState, Snapshot};
@@ -45,12 +45,8 @@ pub struct OwnedGame {
     responses((status = 200, body = Vec<OwnedGame>))
 )]
 #[tracing::instrument(skip_all)]
-pub async fn library(
-    State(state): State<AppState>,
-) -> Result<(CacheSeconds, Json<Vec<OwnedGame>>)> {
-    let games = fetch_owned_games(&state).await?;
-    // Owned-games changes are rare (new purchase, new playtime); 5min cache.
-    Ok((CacheSeconds(300), Json(games)))
+pub async fn library(State(state): State<AppState>) -> Result<Json<Vec<OwnedGame>>> {
+    Ok(Json(fetch_owned_games(&state).await?))
 }
 
 /// Fetches the owned-games list directly from the Steam connection.
@@ -187,13 +183,8 @@ pub struct DepotManifest {
 pub async fn app_info(
     State(state): State<AppState>,
     Path(appid): Path<AppId>,
-) -> Result<(CacheSeconds, Json<AppInfo>)> {
-    // App metadata is pretty stable; let the browser cache it for 5 minutes
-    // before re-asking.
-    Ok((
-        CacheSeconds(300),
-        Json(fetch_app_info(&state, appid).await?),
-    ))
+) -> Result<Json<AppInfo>> {
+    Ok(Json(fetch_app_info(&state, appid).await?))
 }
 
 /// App info as last fetched, or fetched from Steam when there is none yet.
