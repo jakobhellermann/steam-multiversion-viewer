@@ -2,6 +2,8 @@
 
 # steam-multiversion-viewer
 
+Downloads can be found in the [Releases](https://github.com/jakobhellermann/steam-multiversion-viewer/releases) tab.
+
 A tool for viewing contents of steam games at various game versions, including deep introspection and comparison.
 
 ## Features
