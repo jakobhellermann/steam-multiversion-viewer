@@ -139,6 +139,29 @@ describe("makePostProcess enum", () => {
   });
 });
 
+describe("makePostProcess color", () => {
+  test("shows the hex with the exact components as a tooltip", () => {
+    const html = `  "m_Color": "__MARK__color${SEP}0.6971595,0.9485294,0.6765246,1",`;
+    const out = makePostProcess(base, () => true)(html);
+    expect(out).toContain('title="0.6971595,0.9485294,0.6765246,1"');
+    expect(out).toContain("background-color: #b2f2adff");
+    expect(out.trimEnd().endsWith(",")).toBe(true);
+  });
+
+  test("clamps components outside 0..1 in the hex", () => {
+    const html = `  "m_Color": "__MARK__color${SEP}3.5,-1,0.5,1",`;
+    const out = makePostProcess(base, () => true)(html);
+    expect(out).toContain("background-color: #ff0080ff");
+  });
+
+  test("rejects a payload with junk in the components", () => {
+    const html = `  "m_Color": "__MARK__color${SEP}<script>",`;
+    const out = makePostProcess(base, () => true)(html);
+    expect(out).not.toContain("background-color");
+    expect(out).not.toContain("<script>");
+  });
+});
+
 describe("makePostProcess shape", () => {
   test("renders one polygon per shape with a count tooltip", () => {
     const html = `  "m_PhysicsShape": "__MARK__shape${SEP}0,0;1,0;0,1|2,2;3,3",`;

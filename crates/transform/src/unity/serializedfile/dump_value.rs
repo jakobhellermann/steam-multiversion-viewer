@@ -23,7 +23,7 @@ use crate::unity::game_specific::{self, playmaker};
 use crate::unity::{class_label, relative_to_data_dir};
 
 use super::markers::{
-    classref_marker, color_hex_from_map, color_marker, pptr_from_map, pptr_marker, shape_marker,
+    classref_marker, color_from_map, color_marker, pptr_from_map, pptr_marker, shape_marker,
 };
 
 /// Class-specific rewrites of a dump; the default renders everything as JSON.
@@ -354,8 +354,8 @@ pub(crate) fn simplify_for_dump<R: EnvResolver, P: TypeTreeProvider>(
                 *value = qualify_pptr(file, data_dir, local_ref_prefix, pptr);
                 return;
             }
-            if let Some(hex) = color_hex_from_map(map) {
-                *value = svalue_str(color_marker(&hex));
+            if let Some(components) = color_from_map(map) {
+                *value = svalue_str(color_marker(&components));
                 return;
             }
             // ScriptMapper's `m_ObjectToName` keys are pptrs: most become marker strings, but

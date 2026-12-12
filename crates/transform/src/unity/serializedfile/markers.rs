@@ -26,7 +26,7 @@
 //!   class reference, e.g. a `MonoScript`'s `m_ClassName` linking into
 //!   the decompiled `Managed/<Assembly>.dll`; `<ref>` is a `type:<FQN>`
 //!   hash the dll structured-view jumps to)
-//! - `color` — `__MARK__color␞#rrggbbaa` (rgba color)
+//! - `color` — `__MARK__color␞r,g,b,a` (rgba color as its float components)
 //! - `enum` — `__MARK__enum␞<label>␞<value>␞<ref>␞<file>` (enum field,
 //!   `<label>` empty without a matching literal)
 
@@ -142,11 +142,9 @@ fn marker_file_path(file: &str) -> String {
     file.replace('\\', "/")
 }
 
-/// Build a `color` marker. `hex` should already include the leading
-/// `#` and be exactly 8 lower-case hex chars (`#rrggbbaa`); the
-/// frontend regex is uniform on that shape.
-pub fn color_marker(hex: &str) -> String {
-    format!("{MARK_PREFIX}{MARK_TYPE_COLOR}{MARK_SEP}{hex}")
+/// Build a `color` marker from its `r,g,b,a` components.
+pub fn color_marker(components: &str) -> String {
+    format!("{MARK_PREFIX}{MARK_TYPE_COLOR}{MARK_SEP}{components}")
 }
 
 /// Detect a PPtr-shaped map (`{m_FileID: i32, m_PathID: i64}`).
@@ -159,31 +157,25 @@ pub fn pptr_from_map(map: &BTreeMap<Value, Value>) -> Option<PPtr> {
     Some(PPtr::new(as_file_id(file_v)?, as_path_id(path_v)?))
 }
 
-/// Detect a color-shaped map (`{r,g,b,a}` of floats) and return the
-/// `#rrggbbaa` payload. HDR components above 1.0 clamp to `ff` — the
-/// swatch is a visual hint, not a faithful reproduction.
-pub fn color_hex_from_map(map: &BTreeMap<Value, Value>) -> Option<String> {
+/// Detect a color-shaped map (`{r,g,b,a}` of floats) and return its `r,g,b,a`.
+pub fn color_from_map(map: &BTreeMap<Value, Value>) -> Option<String> {
     if map.len() != 4 {
         return None;
     }
-    let r = as_unit_float(map.get(&Value::String("r".to_string()))?)?;
-    let g = as_unit_float(map.get(&Value::String("g".to_string()))?)?;
-    let b = as_unit_float(map.get(&Value::String("b".to_string()))?)?;
-    let a = as_unit_float(map.get(&Value::String("a".to_string()))?)?;
-    let to_u8 = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-    Some(format!(
-        "#{:02x}{:02x}{:02x}{:02x}",
-        to_u8(r),
-        to_u8(g),
-        to_u8(b),
-        to_u8(a),
-    ))
+    let components = ["r", "g", "b", "a"].map(|name| {
+        map.get(&Value::String(name.to_string()))
+            .and_then(color_component)
+    });
+    let [Some(r), Some(g), Some(b), Some(a)] = components else {
+        return None;
+    };
+    Some([r, g, b, a].join(","))
 }
 
-fn as_unit_float(v: &Value) -> Option<f64> {
+fn color_component(v: &Value) -> Option<String> {
     match v {
-        Value::F32(x) => Some(*x as f64),
-        Value::F64(x) => Some(*x),
+        Value::F32(x) => Some(x.to_string()),
+        Value::F64(x) => Some(x.to_string()),
         _ => None,
     }
 }
@@ -278,10 +270,10 @@ mod tests {
     }
 
     #[test]
-    fn color_marker_uses_hex_payload() {
+    fn color_marker_carries_the_components() {
         assert_eq!(
-            color_marker("#ff8800ff"),
-            format!("{MARK_PREFIX}color{MARK_SEP}#ff8800ff"),
+            color_marker("1,0.53333336,0,1"),
+            format!("{MARK_PREFIX}color{MARK_SEP}1,0.53333336,0,1"),
         );
     }
 
@@ -315,31 +307,22 @@ mod tests {
     }
 
     #[test]
-    fn color_hex_from_map_canonical_and_clamping() {
-        // 1.0 → ff per channel; 0.0 → 00; mid → 80-ish.
-        let mut map = BTreeMap::new();
-        map.insert(s("r"), Value::F32(1.0));
-        map.insert(s("g"), Value::F32(0.0));
-        map.insert(s("b"), Value::F32(0.5));
-        map.insert(s("a"), Value::F32(1.0));
-        assert_eq!(color_hex_from_map(&map).as_deref(), Some("#ff0080ff"));
-
-        // HDR > 1.0 clamps to ff (visual hint, not faithful).
+    fn color_from_map_keeps_each_component_as_serialized() {
         let mut map = BTreeMap::new();
         map.insert(s("r"), Value::F32(3.5));
-        map.insert(s("g"), Value::F32(1.0));
-        map.insert(s("b"), Value::F32(1.0));
+        map.insert(s("g"), Value::F32(0.0));
+        map.insert(s("b"), Value::F32(0.6971595));
         map.insert(s("a"), Value::F32(1.0));
-        assert_eq!(color_hex_from_map(&map).as_deref(), Some("#ffffffff"));
+        assert_eq!(color_from_map(&map).as_deref(), Some("3.5,0,0.6971595,1"));
     }
 
     #[test]
-    fn color_hex_from_map_rejects_wrong_shape() {
+    fn color_from_map_rejects_wrong_shape() {
         // Three components — not a color.
         let mut map = BTreeMap::new();
         map.insert(s("r"), Value::F32(1.0));
         map.insert(s("g"), Value::F32(0.0));
         map.insert(s("b"), Value::F32(0.0));
-        assert!(color_hex_from_map(&map).is_none());
+        assert!(color_from_map(&map).is_none());
     }
 }

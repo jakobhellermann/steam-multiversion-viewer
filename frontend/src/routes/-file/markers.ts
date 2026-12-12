@@ -7,7 +7,7 @@
 // - `pptr`: `<ref>␞<target>␞<type>␞<file>` (Unity PPtr)
 // - `classref`: `<ref>␞<name>␞<file>`, `<ref>` is a `type:<FQN>` hash
 //   into the decompiled assembly
-// - `color`: `#rrggbbaa`
+// - `color`: `r,g,b,a` float components
 // - `enum`: `<label>␞<value>␞<ref>␞<file>`, `<label>` empty without a
 //   matching literal
 // - `shape`: polygons `|`-joined, points `;`-joined, each `x,y`
@@ -226,11 +226,24 @@ function makePptrRenderer(
 }
 
 function renderColor(payload: string): string {
-  // Guards the inline style against injection.
-  if (!/^#[0-9a-f]{8}$/.test(payload)) {
+  const components = payload.split(",").map(Number);
+  // Guards the inline style and title against injection.
+  if (
+    !/^[-0-9.,eE]+$/.test(payload) ||
+    components.length !== 4 ||
+    !components.every(Number.isFinite)
+  ) {
     return `<span class="text-slate-400">${escHTML(payload)}</span>`;
   }
-  return `<span class="inline-block h-[0.9em] w-[0.9em] mr-1 rounded-sm border border-slate-700/60" style="background-color: ${payload}; vertical-align: -0.08em"></span><span class="text-slate-300">${payload}</span>`;
+  // HDR components above 1 clamp: the swatch is a visual hint.
+  const hex = `#${components
+    .map((c) =>
+      Math.round(Math.min(Math.max(c, 0), 1) * 255)
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
+  return `<span title="${payload}"><span class="inline-block h-[0.9em] w-[0.9em] mr-1 rounded-sm border border-slate-700/60" style="background-color: ${hex}; vertical-align: -0.08em"></span><span class="text-slate-300">${hex}</span></span>`;
 }
 
 /// A sprite's physics outline as inline SVG.

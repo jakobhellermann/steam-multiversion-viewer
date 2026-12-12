@@ -1135,7 +1135,7 @@ fn dump_value_unified_diff() {
 #[test]
 fn dump_value_rewrites_color_map_to_marker() {
     // Color-shaped map {r,g,b,a:F32} should rewrite to a single
-    // `__MARK__color␞#rrggbbaa` string. Need any handle for the
+    // `__MARK__color␞r,g,b,a` string. Need any handle for the
     // signature; PPtr resolution doesn't fire on this input.
     use serde_value::Value;
     use std::collections::BTreeMap;
@@ -1151,7 +1151,7 @@ fn dump_value_rewrites_color_map_to_marker() {
         crate::unity::serializedfile::dump_value::simplify_for_dump(handle, "", "", &mut value);
         serde_json::to_string_pretty(&value).unwrap()
     });
-    insta::assert_snapshot!(out, @r#""__MARK__color␞#ff8000ff""#);
+    insta::assert_snapshot!(out, @r#""__MARK__color␞1,0.5,0,1""#);
 }
 
 #[test]
@@ -1231,7 +1231,7 @@ fn dump_value_color_via_lens_flare() {
     insta::assert_snapshot!(json, @r#"
     {
       "m_Brightness": 1.0,
-      "m_Color": "__MARK__color␞#ff8000ff",
+      "m_Color": "__MARK__color␞1,0.5,0,1",
       "m_Directional": false,
       "m_Enabled": 1,
       "m_FadeSpeed": 3.0,
@@ -1295,7 +1295,7 @@ fn dump_value_custom_mb_with_color_and_map() {
       ],
       "m_Name": "demo",
       "m_Script": "__MARK__pptr␞obj:1␞CustomBehaviour␞MonoScript␞",
-      "m_TintColor": "__MARK__color␞#00ff80ff"
+      "m_TintColor": "__MARK__color␞0,1,0.5,1"
     }
     "#);
 }
