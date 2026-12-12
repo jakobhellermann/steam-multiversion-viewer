@@ -2,6 +2,7 @@
 //! JSON dump of a single Unity object, with the markers from [`super::markers`] applied.
 
 use std::collections::BTreeMap;
+use std::hash::{Hash, Hasher};
 use std::io::Cursor;
 use std::path::Path;
 
@@ -297,18 +298,27 @@ fn open_bundle_entry<'env, R: EnvResolver, P: TypeTreeProvider>(
     )))
 }
 
-/// Replace a byte blob or numeric array (index buffers, vertex data, bindposes) with its length.
+/// Replace a byte blob or numeric array (index buffers, vertex data, bindposes) with its length and
+/// a hash of its content, so a changed element still changes the line.
 fn collapse_scalar_blob(value: &mut Value) -> bool {
     const MAX: usize = 16;
     let summary = match value {
-        Value::Bytes(b) if b.len() > MAX => format!("<{} bytes>", b.len()),
+        Value::Bytes(b) if b.len() > MAX => {
+            format!("<{} bytes #{:08x}>", b.len(), short_hash(value))
+        }
         Value::Seq(items) if items.len() > MAX && items.iter().all(is_scalar_number) => {
-            format!("<{} values>", items.len())
+            format!("<{} values #{:08x}>", items.len(), short_hash(value))
         }
         _ => return false,
     };
     *value = svalue_str(summary);
     true
+}
+
+fn short_hash(value: &Value) -> u32 {
+    let mut hasher = std::hash::DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish() as u32
 }
 
 fn is_scalar_number(value: &Value) -> bool {
@@ -626,5 +636,21 @@ mod tests {
         let mut m = BTreeMap::new();
         m.insert(svalue_str("foo"), Value::F32(1.0));
         assert!(physics_shape_marker(&Value::Seq(vec![Value::Seq(vec![Value::Map(m)])])).is_none());
+    }
+
+    #[test]
+    fn collapsed_arrays_differ_when_an_element_differs() {
+        let sprite_ids = |changed: i32| {
+            let mut ids: Vec<Value> = (0..1024).map(|_| Value::I32(0)).collect();
+            ids[533] = Value::I32(changed);
+            Value::Seq(ids)
+        };
+        let collapsed = |mut value: Value| {
+            assert!(collapse_scalar_blob(&mut value));
+            value
+        };
+
+        assert_eq!(collapsed(sprite_ids(0)), collapsed(sprite_ids(0)));
+        assert_ne!(collapsed(sprite_ids(0)), collapsed(sprite_ids(-1)));
     }
 }
