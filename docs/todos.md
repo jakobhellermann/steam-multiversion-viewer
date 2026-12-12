@@ -12,6 +12,19 @@
 
 ## Perf
 - check for unnecessary requests, caching, profile website and backend
+- pptr markers read their whole target: `qualify_pptr` (`dump_value.rs`) does `obj.read()` into a
+  `Value` per pptr, without a cache, only for name and class. Silksong 1030303
+  7780372375671997910 → 2072692337956276794, `herodynamic_assets_all.bundle`
+  `archive:CAB-9f1c78a2da0eba650a6a515589c56380/obj:1140255965157231184` (Hornet's
+  `tk2dSpriteAnimation`): node diff took 161 s, its frames point at a few huge
+  `tk2dSpriteCollectionData`.
+   1. read `struct { m_Name, m_GameObject }` instead of `Value` (rabex `FieldStructDeserializer`)
+   2. cache the marker per (file, path id) within one dump
+   3. rabex: `FieldStructDeserializer` still walks every remaining field with `IgnoredAny`
+      after the last requested one. `from_reader` can't just stop there: `rabex-env/src/streams.rs`
+      reads a nested node with it and takes `reader.position()` as the field's end. Either an
+      opt-in entry point that stops after the last requested field, or seek over fixed-size
+      fields and arrays (`m_ByteSize`, alignment) at any depth.
 
 ## Edge casees
 
