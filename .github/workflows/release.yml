@@ -55,7 +55,7 @@ jobs:
       # Formats come from [package.metadata.packager]: wix/MSI on Windows,
       # .app + .dmg on macOS, AppImage on Linux. Its before-packaging-command
       # runs the cargo build, which also leaves the raw binary in target/.
-      - run: cargo packager --release --formats ${{ matrix.formats }}
+      - run: cargo packager --profile release-full --formats ${{ matrix.formats }}
         working-directory: backend
 
       # normalize to steam-multiversion-viewer-<version>-<os>-<arch>.<ext>.
@@ -69,7 +69,7 @@ jobs:
           mkdir -p out
           if [ "${{ runner.os }}" != "macOS" ]; then
             ext=""; [ "${{ runner.os }}" = "Windows" ] && ext=".exe"
-            cp "target/release/steam-multiversion-viewer${ext}" "out/${base}${ext}"
+            cp "target/release-full/steam-multiversion-viewer${ext}" "out/${base}${ext}"
           fi
           shopt -s nullglob
           installers=(backend/dist/*.msi backend/dist/*.dmg backend/dist/*.AppImage backend/dist/*.deb)

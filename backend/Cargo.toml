@@ -103,7 +103,7 @@ authors = ["Jakob Hellermann <jakob.hellermann@protonmail.com>"]
 icons = ["../frontend/public/favicon.ico", "../frontend/public/logo512.png"]
 formats = ["app", "dmg", "wix", "appimage", "deb"]
 out-dir = "dist"
-before-packaging-command = "cargo build --release --features windowed"
+before-packaging-command = "cargo build --profile release-full --features windowed"
 
 [package.metadata.packager.appimage]
 # see https://github.com/tauri-apps/tauri/pull/2940

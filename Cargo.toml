@@ -10,7 +10,8 @@ opt-level = 2
 [profile.dev.package.steam-multiversion-viewer]
 opt-level = 1
 
-[profile.release]
+[profile.release-full]
+inherits = "release"
 lto = "thin"
 codegen-units = 1
 panic = "abort"
