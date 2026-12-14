@@ -1,9 +1,9 @@
 // TODO(ai-review): review for style and correctness
-//! Materialised sibling-assembly directories for ilspycmd's `-r`.
+//! Materialised assembly directories for ilspycmd's `-r`.
 //!
 //! Without resolvable references ilspy emits `//IL_xxxx: Unknown result
 //! type` stubs and skips expression folding, and it resolves references
-//! only from directories on disk. Siblings are stored content-addressed
+//! only from directories on disk. Assemblies are stored content-addressed
 //! in `{store_root}/refs/pool/<file-sha>` and hardlinked per manifest
 //! into `{store_root}/refs/<manifest-id>/<dir>/`.
 //!
@@ -20,11 +20,11 @@ use steam_depot_vfs::fs::DepotManifestStore;
 
 use super::Snapshot;
 
-/// Sibling downloads in flight at once.
+/// Assembly downloads in flight at once.
 const CONCURRENT_FETCHES: usize = 8;
 
-/// Materialise the `*.dll` siblings of `dll_path`'s manifest directory
-/// and return their on-disk location; `None` when there are none.
+/// Materialise every `*.dll` of `dll_path`'s manifest directory, `dll_path`
+/// included, and return their on-disk location; `None` when there are none.
 /// `dll_path` may name the file under another platform's build folder.
 pub async fn ensure_dll_refs<C: ChunkStore>(
     store_root: &Utf8Path,
@@ -41,14 +41,14 @@ pub async fn ensure_dll_refs<C: ChunkStore>(
         })?
         .path;
     let dir = parent_of(dll_path);
-    let siblings: Vec<(&str, [u8; 20])> = manifest
+    let dlls: Vec<(&str, [u8; 20])> = manifest
         .files
         .iter()
-        .filter(|f| f.file_type() == FileType::File && &f.path != dll_path)
+        .filter(|f| f.file_type() == FileType::File)
         .filter(|f| parent_of(&f.path) == dir && has_dll_extension(&f.path))
         .filter_map(|f| f.sha().map(|h| (f.path.as_str(), h.0)))
         .collect();
-    if siblings.is_empty() {
+    if dlls.is_empty() {
         return Ok(None);
     }
 
@@ -63,18 +63,18 @@ pub async fn ensure_dll_refs<C: ChunkStore>(
     tokio::fs::create_dir_all(&refs_dir).await?;
     let pool = store_root.join("refs").join("pool");
 
-    for batch in siblings.chunks(CONCURRENT_FETCHES) {
+    for batch in dlls.chunks(CONCURRENT_FETCHES) {
         let links = batch
             .iter()
-            .map(|&(path, sha)| link_sibling(snapshot, path, sha, &pool, &refs_dir));
+            .map(|&(path, sha)| link_dll(snapshot, path, sha, &pool, &refs_dir));
         futures_util::future::try_join_all(links).await?;
     }
     tokio::fs::write(&done, b"").await?;
     Ok(Some(refs_dir))
 }
 
-/// In the background, materialise `dll_path`'s siblings and run the bulk
-/// decompile against them, so later per-type lookups hit the cache they read.
+/// In the background, materialise `dll_path`'s directory and run the bulk
+/// decompile against its DLLs, so later per-type lookups hit the cache they read.
 pub fn warm_with_refs(
     store_root: Utf8PathBuf,
     snapshot: Arc<Snapshot>,
@@ -91,7 +91,7 @@ pub fn warm_with_refs(
 }
 
 /// Fetch `path` into the pool unless its blob is there, then hardlink it into `refs_dir`.
-async fn link_sibling<C: ChunkStore>(
+async fn link_dll<C: ChunkStore>(
     snapshot: &DepotManifestStore<C>,
     path: &str,
     sha: [u8; 20],
