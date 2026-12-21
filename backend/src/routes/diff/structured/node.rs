@@ -438,7 +438,7 @@ impl UnitySide {
     }
 }
 
-/// Read both sides, [`prepare`] them as a pair, then dump each.
+/// Read both sides, then dump them as a game-specific pair or [`prepare`]d and each on its own.
 #[cfg(feature = "unity")]
 fn dump_unity_pair(
     base: Option<&UnitySide>,
@@ -447,7 +447,21 @@ fn dump_unity_pair(
     let mut base_object = base.map(UnitySide::read).transpose()?.flatten();
     let mut target_object = target.map(UnitySide::read).transpose()?.flatten();
 
-    if let (Some(base_object), Some(target_object)) = (&mut base_object, &mut target_object) {
+    if let (Some(base), Some(target), Some(base_object), Some(target_object)) =
+        (base, target, &mut base_object, &mut target_object)
+    {
+        let pair = transform::unity::game_specific::try_dump_pair(
+            base_object,
+            base.unity().dump_options()?,
+            target_object,
+            target.unity().dump_options()?,
+        )?;
+        if let Some(pair) = pair {
+            return Ok((
+                Some(Dumped::unity(pair.mime, pair.base)),
+                Some(Dumped::unity(pair.mime, pair.target)),
+            ));
+        }
         prepare(base_object, target_object)?;
     }
 

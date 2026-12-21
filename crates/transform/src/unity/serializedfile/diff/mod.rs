@@ -20,7 +20,7 @@ mod equality;
 mod hierarchy;
 mod loose;
 mod normalize;
-mod one_sided;
+pub(crate) mod one_sided;
 pub mod pair;
 
 /// Object bytes indexed by path id.

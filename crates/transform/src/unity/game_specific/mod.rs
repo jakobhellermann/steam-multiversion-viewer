@@ -11,7 +11,7 @@ use rabex_env::rabex::typetree::TypeTreeProvider;
 use rabex_env::resolver::EnvResolver;
 use serde_value::Value;
 
-use super::serializedfile::dump_value::DumpOptions;
+use super::serializedfile::dump_value::{DumpOptions, ReadObject};
 
 pub mod playmaker;
 
@@ -36,6 +36,24 @@ pub fn try_dump<R: EnvResolver, P: TypeTreeProvider>(
         return Ok(Some(dumped));
     }
     Ok(None)
+}
+
+/// Both versions of an object as one game-specific dump renders them.
+pub struct DumpedPair {
+    pub mime: &'static str,
+    pub base: String,
+    pub target: String,
+}
+
+/// Dump both versions of an object with the game-specific dump that recognises both, which may
+/// compare them; `None` when none does.
+pub fn try_dump_pair<R: EnvResolver, P: TypeTreeProvider>(
+    base: &ReadObject<'_, R, P>,
+    base_opts: DumpOptions<'_>,
+    target: &ReadObject<'_, R, P>,
+    target_opts: DumpOptions<'_>,
+) -> Result<Option<DumpedPair>> {
+    playmaker::try_dump_pair(base, base_opts, target, target_opts)
 }
 
 /// Whether a game-specific dump considers both objects equal. `None`

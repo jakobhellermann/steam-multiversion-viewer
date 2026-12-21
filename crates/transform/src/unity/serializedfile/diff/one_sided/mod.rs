@@ -113,7 +113,7 @@ fn nested<'d>(defaults: &'d FieldDefaults, key: &Value) -> &'d FieldDefaults {
     }
 }
 
-fn is_default(value: &Value, default: Option<&FieldDefault>) -> bool {
+pub(crate) fn is_default(value: &Value, default: Option<&FieldDefault>) -> bool {
     match default {
         None => is_zero(value),
         Some(FieldDefault::Unknown) => false,
