@@ -134,6 +134,10 @@ impl<'env, R: EnvResolver, P: TypeTreeProvider> ReadObject<'env, R, P> {
         self.class_id
     }
 
+    pub(crate) fn file_and_value(&mut self) -> (&SerializedFileHandle<'env, R, P>, &mut Value) {
+        (&self.file, &mut self.value)
+    }
+
     pub(crate) fn new(
         file: SerializedFileHandle<'env, R, P>,
         local_ref_prefix: String,

@@ -91,7 +91,7 @@ fn objects_equal_modulo_pptr<R: EnvResolver, P: TypeTreeProvider>(
     let float_tolerance =
         base.class_id() == ClassId::HingeJoint2D && target.class_id() == ClassId::HingeJoint2D;
 
-    pair::prepare(&mut base, &mut target);
+    pair::prepare(&mut base, &mut target)?;
     Ok(values_equal_modulo_pptr(
         base_file,
         &base.value,

@@ -448,7 +448,7 @@ fn dump_unity_pair(
     let mut target_object = target.map(UnitySide::read).transpose()?.flatten();
 
     if let (Some(base_object), Some(target_object)) = (&mut base_object, &mut target_object) {
-        prepare(base_object, target_object);
+        prepare(base_object, target_object)?;
     }
 
     let dump = |side: Option<&UnitySide>, object: Option<ReadObject<'_>>| {
