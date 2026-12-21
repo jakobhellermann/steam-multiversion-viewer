@@ -1,6 +1,6 @@
 // TODO(ai-review): review for style and correctness
-//! Render a `PlayMakerFSM` component as pseudocode instead of dumping its
-//! typetree.
+//! Render a `PlayMakerFSM` component or an `FsmTemplate` asset as pseudocode instead of dumping
+//! its typetree.
 //!
 //! Object-valued parameters come out as version-stable component paths, so the
 //! dump doubles as the diff body: a moved or renamed target shows up as a
@@ -9,8 +9,9 @@
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
-use playmakerfsm::component::ComponentFsm;
+use playmakerfsm::component::{ComponentFsm, TEMPLATE_SCRIPT_NAME, decode_template};
 use playmakerfsm::model::{Action, FsmModel, ParamValue, StrValue};
+use playmakerfsm::raw::FsmTemplate;
 use rabex_env::Environment;
 use rabex_env::handle::SerializedFileHandle;
 use rabex_env::rabex::objects::ClassId;
@@ -75,12 +76,46 @@ struct FsmName {
     name: String,
 }
 
-fn is_fsm<R: EnvResolver, P: TypeTreeProvider>(
-    file: &SerializedFileHandle<'_, R, P>,
-    path_id: PathId,
-) -> Result<bool> {
-    let script = file.object_at::<MonoBehaviour>(path_id)?.mono_script()?;
-    Ok(script.is_some_and(|s| s.full_name() == SCRIPT_NAME))
+enum FsmSource {
+    Component(Box<ComponentFsm>),
+    Template(Box<FsmTemplate>),
+}
+
+impl FsmSource {
+    /// `None` for anything but a `PlayMakerFSM` or an `FsmTemplate`.
+    fn read<R: EnvResolver, P: TypeTreeProvider>(
+        file: &SerializedFileHandle<'_, R, P>,
+        class_id: ClassId,
+        path_id: PathId,
+    ) -> Result<Option<Self>> {
+        if class_id != ClassId::MonoBehaviour {
+            return Ok(None);
+        }
+        let Some(script) = file.object_at::<MonoBehaviour>(path_id)?.mono_script()? else {
+            return Ok(None);
+        };
+
+        let name = script.full_name();
+        if name == SCRIPT_NAME {
+            let component = ComponentFsm::read(file, path_id)?;
+            Ok(Some(Self::Component(Box::new(component))))
+        } else if name == TEMPLATE_SCRIPT_NAME {
+            let template = file.object_at::<FsmTemplate>(path_id)?.read()?;
+            Ok(Some(Self::Template(Box::new(template))))
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn decode<'a, R: EnvResolver, P: TypeTreeProvider>(
+        &'a self,
+        file: &SerializedFileHandle<'_, R, P>,
+    ) -> Result<FsmModel<'a>> {
+        match self {
+            Self::Component(component) => component.decode(file),
+            Self::Template(template) => Ok(decode_template(file, template)),
+        }
+    }
 }
 
 pub fn monobehaviour_name<R: EnvResolver, P: TypeTreeProvider>(
@@ -101,7 +136,7 @@ pub fn monobehaviour_name<R: EnvResolver, P: TypeTreeProvider>(
     (!name.is_empty()).then_some(name)
 }
 
-/// Whether both objects are equal `PlayMakerFSM`s. Skips the name
+/// Whether both objects are equal FSMs. Skips the name
 /// tables: they change what the text says, not whether the two agree.
 pub fn objects_equal<R: EnvResolver, P: TypeTreeProvider>(
     base_file: &SerializedFileHandle<'_, R, P>,
@@ -110,21 +145,17 @@ pub fn objects_equal<R: EnvResolver, P: TypeTreeProvider>(
     target_path_id: PathId,
     class_id: ClassId,
 ) -> Option<bool> {
-    if class_id != ClassId::MonoBehaviour {
-        return None;
-    }
-    if !is_fsm(base_file, base_path_id).ok()? || !is_fsm(target_file, target_path_id).ok()? {
-        return None;
-    }
+    let base = FsmSource::read(base_file, class_id, base_path_id).ok()??;
+    let target = FsmSource::read(target_file, class_id, target_path_id).ok()??;
     let (base, target) = dump_pseudocode_pair(
         FsmSide {
             file: base_file,
-            path_id: base_path_id,
+            source: &base,
             game: None,
         },
         FsmSide {
             file: target_file,
-            path_id: target_path_id,
+            source: &target,
             game: None,
         },
     )
@@ -132,28 +163,28 @@ pub fn objects_equal<R: EnvResolver, P: TypeTreeProvider>(
     Some(base == target)
 }
 
-/// Both objects as pseudocode if both are `PlayMakerFSM`s, `None` for anything else.
+/// Both objects as pseudocode if both are FSMs, `None` for anything else.
 pub fn try_dump_pair<R: EnvResolver, P: TypeTreeProvider>(
     base: &ReadObject<'_, R, P>,
     base_opts: DumpOptions<'_>,
     target: &ReadObject<'_, R, P>,
     target_opts: DumpOptions<'_>,
 ) -> Result<Option<DumpedPair>> {
-    for object in [base, target] {
-        if object.class_id() != ClassId::MonoBehaviour || !is_fsm(object.file(), object.path_id())?
-        {
-            return Ok(None);
-        }
-    }
+    let read = |object: &ReadObject<'_, R, P>| {
+        FsmSource::read(object.file(), object.class_id(), object.path_id())
+    };
+    let (Some(base_source), Some(target_source)) = (read(base)?, read(target)?) else {
+        return Ok(None);
+    };
     let (base, target) = dump_pseudocode_pair(
         FsmSide {
             file: base.file(),
-            path_id: base.path_id(),
+            source: &base_source,
             game: base_opts.playmaker_game,
         },
         FsmSide {
             file: target.file(),
-            path_id: target.path_id(),
+            source: &target_source,
             game: target_opts.playmaker_game,
         },
     )?;
@@ -167,7 +198,7 @@ pub fn try_dump_pair<R: EnvResolver, P: TypeTreeProvider>(
 /// One FSM to render, with the game context naming its enum params.
 struct FsmSide<'a, 'env, R: EnvResolver, P: TypeTreeProvider> {
     file: &'a SerializedFileHandle<'env, R, P>,
-    path_id: PathId,
+    source: &'a FsmSource,
     game: Option<&'a dyn GameContextSource>,
 }
 
@@ -176,10 +207,8 @@ fn dump_pseudocode_pair<R: EnvResolver, P: TypeTreeProvider>(
     base_side: FsmSide<'_, '_, R, P>,
     target_side: FsmSide<'_, '_, R, P>,
 ) -> Result<(String, String)> {
-    let base_component = ComponentFsm::read(base_side.file, base_side.path_id)?;
-    let target_component = ComponentFsm::read(target_side.file, target_side.path_id)?;
-    let mut base = base_component.decode(base_side.file)?;
-    let mut target = target_component.decode(target_side.file)?;
+    let mut base = base_side.source.decode(base_side.file)?;
+    let mut target = target_side.source.decode(target_side.file)?;
 
     // before the game context turns enum params into names, which the defaults don't know
     strip_default_params(base_side.file, &mut base, target_side.file, &mut target)?;
@@ -280,30 +309,27 @@ fn is_default(value: &ParamValue<'_>, default: Option<&FieldDefault>) -> bool {
     one_sided::is_default(&value, default)
 }
 
-/// Dump the object at `path_id` as pseudocode if it is a `PlayMakerFSM`,
-/// `None` for anything else.
+/// Dump the object at `path_id` as pseudocode if it is an FSM, `None` for anything else.
 pub fn try_dump<R: EnvResolver, P: TypeTreeProvider>(
     file: &SerializedFileHandle<'_, R, P>,
     class_id: ClassId,
     path_id: PathId,
     opts: DumpOptions<'_>,
 ) -> Result<Option<(&'static str, String)>> {
-    if class_id != ClassId::MonoBehaviour || !is_fsm(file, path_id)? {
+    let Some(source) = FsmSource::read(file, class_id, path_id)? else {
         return Ok(None);
-    }
-    let pseudo = dump_pseudocode(file, path_id, opts.playmaker_game)?;
+    };
+    let pseudo = dump_pseudocode(file, &source, opts.playmaker_game)?;
     Ok(Some((MIME, pseudo)))
 }
 
-/// Decode the `PlayMakerFSM` at `path_id` and render it as pseudocode.
 /// Without a `game`, enum and layer params stay bare integers.
-pub fn dump_pseudocode<R: EnvResolver, P: TypeTreeProvider>(
+fn dump_pseudocode<R: EnvResolver, P: TypeTreeProvider>(
     file: &SerializedFileHandle<'_, R, P>,
-    path_id: PathId,
+    source: &FsmSource,
     game: Option<&dyn GameContextSource>,
 ) -> Result<String> {
-    let component = ComponentFsm::read(file, path_id)?;
-    let mut model = component.decode(file)?;
+    let mut model = source.decode(file)?;
     if let Some(game) = game {
         game.game_context()?.apply(&mut model);
     }
