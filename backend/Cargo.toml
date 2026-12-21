@@ -64,6 +64,10 @@ name = "manifest_deep_diff"
 required-features = ["unity"]
 
 [[example]]
+name = "script_field_diff"
+required-features = ["unity"]
+
+[[example]]
 name = "bundle_diff"
 required-features = ["unity"]
 
