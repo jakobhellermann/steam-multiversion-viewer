@@ -8,7 +8,7 @@ use rabex_env::resolver::EnvResolver;
 use rabex_env::unity::types::TagManager;
 use serde_value::Value;
 
-use super::markers::enum_marker;
+use super::super::markers::enum_marker;
 
 /// The layer names of a build's `TagManager`.
 pub struct LayerNames {

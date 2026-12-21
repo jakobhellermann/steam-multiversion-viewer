@@ -9,7 +9,7 @@ use rabex_env::resolver::EnvResolver;
 use rabex_env::unity_typetree_gen::{EnumDef, EnumField, FieldEnums};
 use serde_value::Value;
 
-use super::markers::enum_marker;
+use super::super::markers::enum_marker;
 
 #[tracing::instrument(skip_all)]
 pub(crate) fn annotate<R: EnvResolver, P: TypeTreeProvider>(

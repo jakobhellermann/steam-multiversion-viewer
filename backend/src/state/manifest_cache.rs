@@ -23,7 +23,7 @@ use {
     rabex_env_steam_depot_vfs::SteamDepotGameFiles,
     transform::unity::game_specific::playmaker::GameContext,
     transform::unity::serializedfile::dump_value::DumpOptions,
-    transform::unity::serializedfile::layer_masks::{LayerNames, LayerNamesSource},
+    transform::unity::serializedfile::dump_value::layer_masks::{LayerNames, LayerNamesSource},
 };
 
 const CAP: usize = 2;

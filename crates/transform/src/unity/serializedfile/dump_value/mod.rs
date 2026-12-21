@@ -1,6 +1,9 @@
 // TODO(ai-review): review for style and correctness
 //! JSON dump of a single Unity object, with the markers from [`super::markers`] applied.
 
+mod field_enums;
+pub mod layer_masks;
+
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::io::Cursor;
@@ -22,7 +25,7 @@ use serde_value::Value;
 use crate::unity::game_specific::{self, playmaker};
 use crate::unity::{class_label, relative_to_data_dir};
 
-use super::layer_masks::LayerNamesSource;
+use self::layer_masks::LayerNamesSource;
 use super::markers::{
     classref_marker, color_from_map, color_marker, pptr_from_map, pptr_marker, shape_marker,
 };
@@ -166,7 +169,7 @@ impl<'env, R: EnvResolver, P: TypeTreeProvider> ReadObject<'env, R, P> {
         match class_id {
             ClassId::Shader => remove_shader_blobs(&mut value),
             ClassId::MonoBehaviour if opts.field_enums => {
-                super::field_enums::annotate(&file, data_dir, path_id, &mut value)?;
+                field_enums::annotate(&file, data_dir, path_id, &mut value)?;
             }
             _ => {}
         }
@@ -175,7 +178,7 @@ impl<'env, R: EnvResolver, P: TypeTreeProvider> ReadObject<'env, R, P> {
             simplify_for_dump(&file, data_dir, &local_ref_prefix, &mut value);
         }
         if let Some(layer_names) = opts.layer_names {
-            super::layer_masks::annotate(&mut value, data_dir, layer_names)?;
+            layer_masks::annotate(&mut value, data_dir, layer_names)?;
         }
         if class_id == ClassId::MonoScript {
             link_monoscript_classname(data_dir, &mut value);
