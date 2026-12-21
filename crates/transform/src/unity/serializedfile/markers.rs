@@ -213,6 +213,21 @@ pub fn as_path_id(v: &Value) -> Option<PathId> {
     }
 }
 
+/// Any integer `Value` that fits an `i64`.
+pub(crate) fn as_i64(value: &Value) -> Option<i64> {
+    Some(match *value {
+        Value::I8(v) => v.into(),
+        Value::I16(v) => v.into(),
+        Value::I32(v) => v.into(),
+        Value::I64(v) => v,
+        Value::U8(v) => v.into(),
+        Value::U16(v) => v.into(),
+        Value::U32(v) => v.into(),
+        Value::U64(v) => i64::try_from(v).ok()?,
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

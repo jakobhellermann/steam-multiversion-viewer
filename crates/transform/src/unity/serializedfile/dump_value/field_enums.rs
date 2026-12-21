@@ -9,7 +9,7 @@ use rabex_env::resolver::EnvResolver;
 use rabex_env::unity_typetree_gen::{EnumDef, EnumField, FieldEnums};
 use serde_value::Value;
 
-use super::super::markers::enum_marker;
+use super::super::markers::{as_i64, enum_marker};
 
 #[tracing::instrument(skip_all)]
 pub(crate) fn annotate<R: EnvResolver, P: TypeTreeProvider>(
@@ -110,20 +110,6 @@ fn label(def: &EnumDef, value: i64) -> Option<String> {
     }
     names.reverse();
     Some(names.join(" | "))
-}
-
-fn as_i64(value: &Value) -> Option<i64> {
-    Some(match *value {
-        Value::I8(v) => v.into(),
-        Value::I16(v) => v.into(),
-        Value::I32(v) => v.into(),
-        Value::I64(v) => v,
-        Value::U8(v) => v.into(),
-        Value::U16(v) => v.into(),
-        Value::U32(v) => v.into(),
-        Value::U64(v) => i64::try_from(v).ok()?,
-        _ => return None,
-    })
 }
 
 #[cfg(test)]
