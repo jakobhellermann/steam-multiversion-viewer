@@ -19,6 +19,8 @@ mod class_stats;
 mod equality;
 mod hierarchy;
 mod loose;
+mod one_sided;
+pub mod pair;
 
 /// Object bytes indexed by path id.
 pub(super) type BodyIndex<'a> = HashMap<PathId, &'a [u8]>;

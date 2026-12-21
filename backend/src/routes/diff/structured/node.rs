@@ -20,7 +20,7 @@ use {
     crate::platform_paths::resolve_path,
     crate::state::manifest_cache::{ManifestScratch, ReadObject, UnityScratch},
     rabex_env::rabex::objects::pptr::PathId,
-    transform::unity::serializedfile::one_sided_defaults,
+    transform::unity::serializedfile::diff::pair::prepare,
 };
 
 use super::dll_side_bytes;
@@ -438,7 +438,7 @@ impl UnitySide {
     }
 }
 
-/// Read both sides, drop the fields [`one_sided_defaults`] ignores, then dump each.
+/// Read both sides, [`prepare`] them as a pair, then dump each.
 #[cfg(feature = "unity")]
 fn dump_unity_pair(
     base: Option<&UnitySide>,
@@ -447,10 +447,8 @@ fn dump_unity_pair(
     let mut base_object = base.map(UnitySide::read).transpose()?.flatten();
     let mut target_object = target.map(UnitySide::read).transpose()?.flatten();
 
-    if one_sided_defaults::ENABLED
-        && let (Some(base_object), Some(target_object)) = (&mut base_object, &mut target_object)
-    {
-        one_sided_defaults::strip(&mut base_object.value, &mut target_object.value);
+    if let (Some(base_object), Some(target_object)) = (&mut base_object, &mut target_object) {
+        prepare(base_object, target_object);
     }
 
     let dump = |side: Option<&UnitySide>, object: Option<ReadObject<'_>>| {

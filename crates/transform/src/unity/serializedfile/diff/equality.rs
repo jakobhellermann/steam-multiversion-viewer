@@ -1,3 +1,4 @@
+use anyhow::Result;
 use rabex_env::handle::SerializedFileHandle;
 use rabex_env::rabex::files::serializedfile::ObjectInfo;
 use rabex_env::rabex::objects::ClassId;
@@ -9,9 +10,9 @@ use serde_value::Value;
 use crate::structured::NodeStatus;
 use crate::unity::addressables::external_file_key;
 
+use super::super::dump_value::ReadObject;
 use super::super::markers::pptr_from_map;
-use super::super::one_sided_defaults;
-use super::BodyIndex;
+use super::{BodyIndex, one_sided, pair};
 
 pub(crate) fn object_bytes<'a, R: EnvResolver, P>(
     file: &SerializedFileHandle<'a, R, P>,
@@ -29,31 +30,27 @@ pub(crate) fn matched_status<R: EnvResolver, P: TypeTreeProvider>(
     target_bodies: &BodyIndex<'_>,
     base_pid: PathId,
     target_pid: PathId,
-) -> NodeStatus {
-    match (base_bodies.get(&base_pid), target_bodies.get(&target_pid)) {
-        (Some(bb), Some(tb)) if bb == tb => NodeStatus::Unchanged,
-        // Only decode where it can help: pptr renumbers keep the byte length, one-sided
-        // fields change the typetree.
-        (Some(bb), Some(tb))
-            if (bb.len() == tb.len()
-                || one_sided_defaults::ENABLED
-                    && types_differ(base_file, base_pid, target_file, target_pid))
-                && objects_equal_modulo_pptr(base_file, base_pid, target_file, target_pid) =>
-        {
-            NodeStatus::Unchanged
-        }
-        (Some(_), Some(_))
-            if crate::unity::game_specific::objects_equal(
-                base_file,
-                base_pid,
-                target_file,
-                target_pid,
-            ) == Some(true) =>
-        {
-            NodeStatus::Unchanged
-        }
-        _ => NodeStatus::Changed,
+) -> Result<NodeStatus> {
+    let (Some(bb), Some(tb)) = (base_bodies.get(&base_pid), target_bodies.get(&target_pid)) else {
+        return Ok(NodeStatus::Changed);
+    };
+    if bb == tb {
+        return Ok(NodeStatus::Unchanged);
     }
+
+    // Only decode where it can help: pptr renumbers keep the byte length, one-sided
+    // fields change the typetree.
+    let decode = bb.len() == tb.len()
+        || one_sided::ENABLED && types_differ(base_file, base_pid, target_file, target_pid);
+    if decode && objects_equal_modulo_pptr(base_file, base_pid, target_file, target_pid)? {
+        return Ok(NodeStatus::Unchanged);
+    }
+    let game_equal =
+        crate::unity::game_specific::objects_equal(base_file, base_pid, target_file, target_pid);
+    if game_equal == Some(true) {
+        return Ok(NodeStatus::Unchanged);
+    }
+    Ok(NodeStatus::Changed)
 }
 
 fn types_differ<R: EnvResolver, P>(
@@ -78,30 +75,30 @@ fn objects_equal_modulo_pptr<R: EnvResolver, P: TypeTreeProvider>(
     base_pid: PathId,
     target_file: &SerializedFileHandle<'_, R, P>,
     target_pid: PathId,
-) -> bool {
-    let (Ok(base_handle), Ok(target_handle)) = (
-        base_file.object_at::<Value>(base_pid),
-        target_file.object_at::<Value>(target_pid),
-    ) else {
-        return false;
+) -> Result<bool> {
+    let (mut base, mut target) = match (
+        ReadObject::new(base_file.reborrow(), String::new(), base_pid),
+        ReadObject::new(target_file.reborrow(), String::new(), target_pid),
+    ) {
+        (Ok(base), Ok(target)) => (base, target),
+        (Err(err), _) | (_, Err(err)) => {
+            tracing::warn!(%base_pid, %target_pid, "undecodable object stays changed: {err:#}");
+            return Ok(false);
+        }
     };
     // HingeJoint2D.m_ConnectedAnchor.y differs by up to ~10 f32 ulps
     // between same-depot manifests with the object otherwise identical.
-    let float_tolerance = base_handle.class_id() == ClassId::HingeJoint2D
-        && target_handle.class_id() == ClassId::HingeJoint2D;
-    let (Ok(mut base_val), Ok(mut target_val)) = (base_handle.read(), target_handle.read()) else {
-        return false;
-    };
-    if one_sided_defaults::ENABLED {
-        one_sided_defaults::strip(&mut base_val, &mut target_val);
-    }
-    values_equal_modulo_pptr(
+    let float_tolerance =
+        base.class_id() == ClassId::HingeJoint2D && target.class_id() == ClassId::HingeJoint2D;
+
+    pair::prepare(&mut base, &mut target);
+    Ok(values_equal_modulo_pptr(
         base_file,
-        &base_val,
+        &base.value,
         target_file,
-        &target_val,
+        &target.value,
         float_tolerance,
-    )
+    ))
 }
 
 fn values_equal_modulo_pptr<R: EnvResolver, P: TypeTreeProvider>(

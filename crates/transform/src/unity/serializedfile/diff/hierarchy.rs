@@ -424,7 +424,7 @@ fn component_diff_node<R: EnvResolver, P: TypeTreeProvider>(
                 target_bodies,
                 b.path_id,
                 t.path_id,
-            );
+            )?;
             let id = super::matched_pair_id(b.path_id, t.path_id);
             Ok(Node {
                 badge: component_name(base_file, key, b),

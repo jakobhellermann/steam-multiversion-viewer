@@ -130,7 +130,11 @@ pub(crate) fn dump_object_json_from_handle<R: EnvResolver, P: TypeTreeProvider>(
 }
 
 impl<'env, R: EnvResolver, P: TypeTreeProvider> ReadObject<'env, R, P> {
-    fn new(
+    pub(crate) fn class_id(&self) -> ClassId {
+        self.class_id
+    }
+
+    pub(crate) fn new(
         file: SerializedFileHandle<'env, R, P>,
         local_ref_prefix: String,
         path_id: PathId,
