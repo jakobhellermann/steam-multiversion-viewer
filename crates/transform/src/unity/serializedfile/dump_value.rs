@@ -22,6 +22,7 @@ use serde_value::Value;
 use crate::unity::game_specific::{self, playmaker};
 use crate::unity::{class_label, relative_to_data_dir};
 
+use super::layer_masks::LayerNamesSource;
 use super::markers::{
     classref_marker, color_from_map, color_marker, pptr_from_map, pptr_marker, shape_marker,
 };
@@ -35,6 +36,8 @@ pub struct DumpOptions<'a> {
     pub playmaker_game: Option<&'a dyn playmaker::GameContextSource>,
     /// Name MonoBehaviour enum fields. Needs `Managed/`, which IL2CPP builds lack.
     pub field_enums: bool,
+    /// Layer names of `LayerMask` fields
+    pub layer_names: Option<&'a dyn LayerNamesSource>,
 }
 
 pub const MIME_JSON: &str = "application/json";
@@ -170,6 +173,9 @@ impl<'env, R: EnvResolver, P: TypeTreeProvider> ReadObject<'env, R, P> {
         {
             let _span = tracing::info_span!("simplify_for_dump").entered();
             simplify_for_dump(&file, data_dir, &local_ref_prefix, &mut value);
+        }
+        if let Some(layer_names) = opts.layer_names {
+            super::layer_masks::annotate(&mut value, data_dir, layer_names)?;
         }
         if class_id == ClassId::MonoScript {
             link_monoscript_classname(data_dir, &mut value);

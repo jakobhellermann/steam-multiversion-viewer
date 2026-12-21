@@ -23,6 +23,7 @@ use {
     rabex_env_steam_depot_vfs::SteamDepotGameFiles,
     transform::unity::game_specific::playmaker::GameContext,
     transform::unity::serializedfile::dump_value::DumpOptions,
+    transform::unity::serializedfile::layer_masks::{LayerNames, LayerNamesSource},
 };
 
 const CAP: usize = 2;
@@ -68,6 +69,7 @@ pub struct UnityScratch {
     /// them from doesn't reparse the assemblies per request.
     playmaker_game: OnceLock<Result<GameContext, String>>,
     managed_assemblies: OnceLock<bool>,
+    layer_names: OnceLock<Result<LayerNames, String>>,
 }
 
 #[cfg(feature = "unity")]
@@ -89,6 +91,7 @@ impl UnityScratch {
             spp_key: self.secure_player_prefs_key(),
             playmaker_game: Some(self),
             field_enums: self.has_managed_assemblies()?,
+            layer_names: Some(self),
         })
     }
 
@@ -143,6 +146,16 @@ impl transform::unity::game_specific::playmaker::GameContextSource for UnityScra
 }
 
 #[cfg(feature = "unity")]
+impl LayerNamesSource for UnityScratch {
+    fn layer_names(&self) -> anyhow::Result<&LayerNames> {
+        self.layer_names
+            .get_or_init(|| LayerNames::read(&self.env).map_err(|err| format!("{err:#}")))
+            .as_ref()
+            .map_err(|err| anyhow::anyhow!(err.clone()))
+    }
+}
+
+#[cfg(feature = "unity")]
 impl ManifestScratch {
     /// Lazy-build the unity scratch for this manifest, or `None` if
     /// the manifest isn't a unity game (no `<game>_Data` dir).
@@ -156,6 +169,7 @@ impl ManifestScratch {
                         spp_key: OnceLock::new(),
                         playmaker_game: OnceLock::new(),
                         managed_assemblies: OnceLock::new(),
+                        layer_names: OnceLock::new(),
                     }
                 })
             })
