@@ -1,23 +1,7 @@
 // TODO(ai-review): review for style and correctness
-//! .NET assembly support via `ilspycmd`. Three operations:
-//!
-//! - [`list_entities`] runs `ilspycmd -l "c i s d e"` once per
-//!   DLL-sha and caches the line-oriented output. Used to build the
-//!   structured tree.
-//! - [`decompile_type`] runs `ilspycmd -t <fully-qualified-name>` for
-//!   a single type and caches the C# source.
-//! - [`warm_full_decompile`] runs `ilspycmd -p --nested-directories`
-//!   in the background and populates the per-type cache in bulk.
-//!   Optional — `decompile_type` already covers the user-visible
-//!   latency; the warmer just makes follow-up clicks free once the
-//!   `-p` pass finishes.
-//!
-//! Per the bench notes (`ilspycmd-bench.md`), per-type latency is
-//! dominated by the ~0.25 s assembly load. `-p` pays ~13 s wall once
-//! and decompiles every type; the crossover where it's worth firing
-//! it lives at ~10 type fetches — so we just kick it off whenever a
-//! user opens a DLL, dedup per-sha, and trust the on-disk cache to
-//! coalesce.
+//! .NET assemblies via `ilspycmd`: type listing, per-type decompile, and a background `-p` pass
+//! that fills the per-type cache. A `-t` call costs ~0.25 s of assembly load, `-p` ~13 s for
+//! every type, so `-p` pays off after ~10 types.
 
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
@@ -70,7 +54,6 @@ fn ilspycmd_spawn_error(e: std::io::Error) -> TransformError {
     }
 }
 
-/// Short sha prefix
 fn sha_short(sha: &[u8; 20]) -> String {
     use std::fmt::Write as _;
     let mut hex = String::with_capacity(12);
@@ -80,11 +63,7 @@ fn sha_short(sha: &[u8; 20]) -> String {
     hex
 }
 
-/// Per-process set of DLL shas with a `-p` warmer in flight. Prevents
-/// firing the (multi-second, multi-CPU) bulk pass twice for the same
-/// file when, say, two browser tabs hit the same DLL at once. Keyed
-/// by (sha, refs resolved) — a bulk pass with references and one
-/// without write different cache namespaces and must not coalesce.
+/// DLL sha and whether refs are resolved; the two variants write separate caches.
 type WarmupKey = ([u8; 20], bool);
 type WarmupsSet = HashSet<WarmupKey>;
 static WARMUPS_IN_FLIGHT: Mutex<Option<WarmupsSet>> = Mutex::new(None);
@@ -93,13 +72,7 @@ fn warmups_lock() -> std::sync::MutexGuard<'static, Option<WarmupsSet>> {
     WARMUPS_IN_FLIGHT.lock().expect("warmups poisoned")
 }
 
-/// Striped locks that serialise concurrent `-t` decompiles of the same
-/// type: two fast clicks on one node would otherwise each spawn a full
-/// ilspy run before either writes the cache. A (sha, artifact) pair
-/// hashes to one stripe; same-type callers serialise and the loser
-/// picks up the winner's cached result. Fixed count keeps memory
-/// constant — an occasional collision between unrelated types just
-/// serialises them, which is harmless.
+/// Serialises concurrent `-t` decompiles of one type so only the first spawns ilspy.
 const DECOMPILE_STRIPES: usize = 64;
 static DECOMPILE_LOCKS: [tokio::sync::Mutex<()>; DECOMPILE_STRIPES] =
     [const { tokio::sync::Mutex::const_new(()) }; DECOMPILE_STRIPES];
@@ -111,14 +84,11 @@ fn decompile_stripe(sha: &[u8; 20], artifact: &str) -> &'static tokio::sync::Mut
     &DECOMPILE_LOCKS[(h.finish() as usize) % DECOMPILE_STRIPES]
 }
 
-/// A type discovered by `ilspycmd -l`.
+/// A type listed by `ilspycmd -l`.
 #[derive(Debug, Clone)]
 pub struct EntityEntry {
-    /// `Class`, `Interface`, `Struct`, `Delegate`, or `Enum`. ilspy
-    /// prints them as the first whitespace-separated token.
     pub kind: EntityKind,
-    /// Fully qualified name as ilspy prints it (e.g.
-    /// `UnityEngine.UI.Image` or `<>f__AnonymousType0`).
+    /// Fully qualified, nested types as `Outer.Inner`.
     pub name: String,
 }
 
@@ -154,9 +124,7 @@ impl EntityKind {
     }
 }
 
-/// List every class/interface/struct/delegate/enum in the assembly.
-/// Cached under `transforms/<dll-sha>/list.txt.zst` so repeated calls
-/// are file-system instant.
+/// Every type in the assembly, cached per DLL sha.
 pub async fn list_entities(
     store_root: &Utf8Path,
     dll_sha: &[u8; 20],
@@ -178,13 +146,7 @@ pub async fn list_entities(
     Ok(parse_entity_list(&raw))
 }
 
-/// Parse `Class Foo.Bar` / `Enum Baz` lines. Skips anything that
-/// doesn't match the two-token shape — keeps the parser tolerant if
-/// ilspy ever decorates the output (warnings on stderr already, but
-/// stdout has been stable for years). Compiler-generated types
-/// (`<Module>`, `<PrivateImplementationDetails>…`) are dropped: ilspy
-/// can't decompile them anyway (empty for `<Module>`, hard error for
-/// `<PrivateImplementationDetails>`), so they'd only be dead rows.
+/// Parses `Class Foo.Bar` lines. Drops compiler-generated types, which ilspy can't decompile.
 fn parse_entity_list(raw: &str) -> Vec<EntityEntry> {
     let mut out = Vec::new();
     for line in raw.lines() {
@@ -209,22 +171,13 @@ fn parse_entity_list(raw: &str) -> Vec<EntityEntry> {
     out
 }
 
-/// C# convention: any identifier containing `<` or `>` was emitted by
-/// the compiler. Covers `<Module>`, `<PrivateImplementationDetails>…`,
-/// `<>f__AnonymousType0`, `<>c__DisplayClass0_0`, async-state-machine
-/// classes like `<MoveNextAsync>d__7`, etc.
+/// `<` and `>` only occur in names the C# compiler emits (`<Module>`, `<>c__DisplayClass0_0`).
 fn is_compiler_generated(type_name: &str) -> bool {
     type_name.contains('<') || type_name.contains('>')
 }
 
-/// Decompile a single type to C#. `type_name` must be the fully
-/// qualified name as printed by [`list_entities`] (`Outer.Inner` for
-/// nested types). For nested types we normalise both the cache key
-/// and the ilspy invocation to the outer type: ilspy renders the
-/// outer's full decompilation regardless of whether you ask for the
-/// nested via `Outer+Inner` or just `Outer`, and the warmer's `-p`
-/// pass only produces the outer file — so reusing that one cache
-/// entry makes nested clicks free once the warmer has run.
+/// C# source of `type_name` as named by [`list_entities`]. A nested type yields its outermost
+/// type's source, which is what both ilspy and the `-p` pass produce for it.
 pub async fn decompile_type(
     store_root: &Utf8Path,
     dll_sha: &[u8; 20],
@@ -237,9 +190,7 @@ pub async fn decompile_type(
     if let Some(cached) = crate::read_cached_artifact(store_root, dll_sha, &artifact)? {
         return Ok(cached);
     }
-    // Coalesce concurrent decompiles of the same type: serialise on the
-    // key's stripe, then re-read the cache — a racing caller (or the
-    // warmer) may have produced it while we waited.
+    // A racing caller or the warmer may have filled the cache while we waited.
     let _permit = decompile_stripe(dll_sha, &artifact).lock().await;
     if let Some(cached) = crate::read_cached_artifact(store_root, dll_sha, &artifact)? {
         return Ok(cached);
@@ -261,10 +212,7 @@ pub async fn decompile_type(
     Ok(text)
 }
 
-/// Map a fully-qualified type name to the outermost containing type
-/// (= what ilspy renders as one .cs file). `Foo.Bar.Inner.More` with
-/// `Foo.Bar` as a known entity → `Foo.Bar`. Non-nested names come
-/// back unchanged.
+/// The outermost type containing `type_name`, or `type_name` itself.
 async fn resolve_outer(
     store_root: &Utf8Path,
     dll_sha: &[u8; 20],
@@ -279,10 +227,7 @@ async fn resolve_outer(
     Ok(outer_of(type_name, |s| names.contains(s)))
 }
 
-/// Pure helper for [`resolve_outer`]: walk dot positions; the first
-/// prefix that is itself a known entity is the outermost type. Every
-/// `.` after that delimits a nested type — drop the suffix.
-/// `Ns.Outer.Inner` with `Ns.Outer` known → `Ns.Outer`.
+/// The shortest dot-prefix of `type_name` that is an entity: `Ns.Outer.Inner` → `Ns.Outer`.
 fn outer_of(type_name: &str, is_entity: impl Fn(&str) -> bool) -> String {
     for (idx, _) in type_name.match_indices('.') {
         let prefix = &type_name[..idx];
@@ -293,14 +238,7 @@ fn outer_of(type_name: &str, is_entity: impl Fn(&str) -> bool) -> String {
     type_name.to_string()
 }
 
-/// Build a filesystem-safe artifact name from a fully-qualified type
-/// name. We keep `.` for readability (cache layout shows the
-/// namespace), but anything that's awkward on disk (`<`, `>`, `/`,
-/// `\`, control chars, …) becomes `_`. The leading `types/` directory
-/// is just for cache-clarity — `du -hs transforms/<sha>/types` shows
-/// the per-type decompile footprint at a glance. With refs resolved,
-/// artifacts move under `rtypes/` so they can never collide with the
-/// ref-less variant of the same type.
+/// Filesystem-safe cache name of a type's source; decompiles with resolved refs live under `rtypes/`.
 fn type_artifact_name(type_name: &str, refs: bool) -> String {
     let mut out = String::with_capacity(type_name.len() + 7);
     out.push_str(if refs { "rtypes/" } else { "types/" });
@@ -311,10 +249,7 @@ fn type_artifact_name(type_name: &str, refs: bool) -> String {
     out
 }
 
-/// `.exe`/`.dll` is also the extension for native code, which crashes
-/// `ilspycmd` instead of failing cleanly. Container-level check only
-/// (no metadata resolution), so a managed PE with corrupt metadata
-/// still gets a shot at `ilspycmd`.
+/// Whether `bytes` is a .NET assembly; ilspy crashes on native PEs instead of failing.
 pub fn is_managed_pe(bytes: &[u8]) -> bool {
     dll_diff::dotnetdll::dll::DLL::parse(bytes).is_ok()
 }
@@ -324,15 +259,8 @@ async fn run_ilspy(bytes: &[u8], args: &[&str]) -> Result<String, TransformError
     spawn_ilspy(&tmp, args).await
 }
 
-/// Kick off a background `ilspycmd -p` pass for `dll_bytes` if one
-/// isn't already running for this sha. Each successfully-decompiled
-/// type ends up in the same on-disk cache that [`decompile_type`]
-/// reads from, so user-facing latency for follow-up clicks drops to
-/// the cache-hit path (~ms) once the warmer finishes.
-///
-/// Fire-and-forget by design: a tokio task is spawned and the
-/// function returns immediately. Errors are logged via `tracing` and
-/// don't propagate.
+/// Spawns an `ilspycmd -p` pass filling [`decompile_type`]'s cache, unless one runs for this DLL.
+/// Failures are only logged.
 pub fn warm_full_decompile(
     store_root: &Utf8Path,
     dll_sha: [u8; 20],
@@ -365,10 +293,7 @@ pub fn warm_full_decompile(
     });
 }
 
-/// Blocking equivalent of [`warm_full_decompile`]: runs the warmer
-/// in the caller's task and returns the number of types cached.
-/// Useful when a script wants to pre-fill the cache before its own
-/// per-type pass instead of racing against a background tokio task.
+/// [`warm_full_decompile`] in the caller's task; returns the number of types cached.
 #[allow(dead_code)]
 pub async fn run_full_decompile(
     store_root: &Utf8Path,
@@ -407,11 +332,7 @@ async fn run_warmer(
             stderr: "ilspycmd -p exited non-zero".to_string(),
         });
     }
-    // Walk the output tree: each `<namespace-path>/<TypeName>.cs`
-    // becomes one cached artifact under
-    // `transforms/<sha>/{r,}types/<namespace>.<TypeName>`.
-    // Anything that doesn't end in `.cs` (e.g. the generated
-    // `.csproj`) is skipped.
+    // Each `<namespace dirs>/<Type>.cs` is the source of `<namespace>.<Type>`.
     let mut count = 0usize;
     let mut stack: Vec<(std::path::PathBuf, String)> =
         vec![(outdir.path().to_path_buf(), String::new())];
@@ -445,10 +366,6 @@ async fn run_warmer(
             let Some(type_name) = name.strip_suffix(".cs") else {
                 continue;
             };
-            // Skip anything that started with `<>` — see
-            // `is_compiler_generated`. ilspy writes them as `--`
-            // prefixed files in -p output; the simpler check on the
-            // produced fqn works for both shapes.
             if is_compiler_generated(type_name) {
                 continue;
             }
@@ -457,9 +374,6 @@ async fn run_warmer(
             } else {
                 format!("{prefix}.{type_name}")
             };
-            // Skip if `-t` already filled this slot — saves the
-            // compress/write roundtrip when both passes happened to
-            // touch the same type.
             let artifact = type_artifact_name(&fqn, refs.is_some());
             if crate::read_cached_artifact(store_root, dll_sha, &artifact)
                 .ok()
@@ -480,8 +394,7 @@ async fn run_warmer(
     Ok(count)
 }
 
-/// Output directory for one warmer run. Cleaned up when the
-/// `WarmerOutdir` value drops.
+/// Output directory of one warmer run, removed on drop.
 struct WarmerOutdir(std::path::PathBuf);
 
 impl WarmerOutdir {
@@ -568,7 +481,6 @@ mod tests {
 
     #[test]
     fn skips_unknown_kinds() {
-        // Future-proof against any new lead token we don't recognise.
         let raw = "Class Foo\nWhatever Bar\nStruct Baz\n";
         let out = parse_entity_list(raw);
         assert_eq!(out.len(), 2);

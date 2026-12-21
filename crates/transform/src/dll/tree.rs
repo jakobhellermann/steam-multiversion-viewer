@@ -1,24 +1,6 @@
 // TODO(ai-review): review for style and correctness
-//! Build a [`StructuredTree`] for a .NET assembly. The hierarchy
-//! mirrors namespaces:
-//!
-//! ```text
-//! Assembly-CSharp.dll      (badge: total entity count)
-//! ├─ (global)              (badge: type count without a namespace)
-//! │  └─ <Module>
-//! ├─ UnityEngine           (badge: subtree size)
-//! │  ├─ UI
-//! │  │  ├─ Image
-//! │  │  └─ ...
-//! │  └─ Vector3
-//! └─ TMProOld
-//!    └─ ...
-//! ```
-//!
-//! Leaves carry the entity kind (class / interface / struct /
-//! delegate / enum) as `kind`. Their `id` is `type:<fully-qualified>`
-//! so the lazy `/structured/node` endpoint can hand it back to
-//! [`crate::dll::decompile_type`].
+//! [`StructuredTree`] of a .NET assembly: namespaces, their types, and nested types below their
+//! outer type. Type ids are `type:<name>` as [`crate::dll::decompile_type`] takes it.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -46,21 +28,11 @@ pub async fn build_tree(
     })
 }
 
-/// Pure helper — assemble the tree out of a list of entities. Split
-/// from `build_tree` so it's unit-testable without needing ilspy on
-/// PATH, and reused by [`super::diff`] for the diff-tagged variant.
 pub fn build_root(file_label: &str, entities: &[EntityEntry]) -> Node {
-    // `list_entities` names nested types `Outer.Inner`, the same
-    // shape as a namespaced type — there's no syntactic marker. But the
-    // listing also contains the outer type as its own entry. So a `.`
-    // is a nested separator iff the prefix-up-to-the-dot is itself an
-    // entity in the listing. Build a name-set up front for O(1)
-    // longest-prefix lookups during insertion.
+    // A `.` separates a nested type iff the part before it is an entity.
     let entity_names: HashSet<&str> = entities.iter().map(|e| e.name.as_str()).collect();
 
-    // Sort entities by name length so any outer type is inserted before
-    // its nested children — keeps the `nested_under` lookup simple and
-    // avoids out-of-order placement.
+    // Outer types before their nested types.
     let mut sorted: Vec<&EntityEntry> = entities.iter().collect();
     sorted.sort_by_key(|e| (e.name.len(), e.name.as_str()));
 
@@ -68,8 +40,7 @@ pub fn build_root(file_label: &str, entities: &[EntityEntry]) -> Node {
     for entity in sorted {
         root.insert(entity, &entity_names);
     }
-    // Bucket types without a namespace into a synthetic "-" node so the
-    // root listing isn't drowned in 800+ flat leaves. Skip when empty.
+    // Types without a namespace go under a synthetic "-" namespace, as in ILSpy.
     let mut leaves: Vec<LeafBuilder> = root.leaves.into_values().collect();
     leaves.sort_by(|a, b| a.entity.name.cmp(&b.entity.name));
     let mut children: Vec<Node> = Vec::new();
@@ -81,9 +52,6 @@ pub fn build_root(file_label: &str, entities: &[EntityEntry]) -> Node {
             label: "-".to_string(),
             kind: "namespace".to_string(),
             badge: Some(format!("{count}")),
-            // .NET assemblies are huge — start with namespaces folded
-            // so the root listing is browsable instead of dumping
-            // thousands of types up-front.
             default_collapsed: true,
             children: global_children,
             ..Default::default()
@@ -103,20 +71,15 @@ pub fn build_root(file_label: &str, entities: &[EntityEntry]) -> Node {
     }
 }
 
-/// In-progress representation of a namespace. Holds child namespaces
-/// keyed by their next segment plus the leaf entities directly in
-/// this namespace, keyed by their fully-qualified name so nested
-/// types can be appended onto an outer type that landed here earlier.
 struct NsBuilder {
-    /// Fully-qualified namespace path, e.g. `UnityEngine.UI`. Empty
-    /// at the root and at the synthetic "-" bucket.
+    /// `UnityEngine.UI`; empty at the root.
     path: String,
+    /// By next segment.
     children: BTreeMap<String, NsBuilder>,
+    /// By fully qualified name.
     leaves: BTreeMap<String, LeafBuilder>,
 }
 
-/// In-progress representation of an entity that may itself host
-/// nested types (also entities).
 struct LeafBuilder {
     entity: EntityEntry,
     nested: BTreeMap<String, LeafBuilder>,
@@ -132,10 +95,7 @@ impl LeafBuilder {
 
     fn into_node(self) -> Node {
         let mut node = leaf_node(&self.entity);
-        // Nested types (and anything below them, transitively) only
-        // matter when the user is searching — flag the whole subtree
-        // so the frontend hides it by default but surfaces it on a
-        // label match.
+        // Nested types show only on a search match.
         node.children = self
             .nested
             .into_values()
@@ -172,11 +132,6 @@ impl NsBuilder {
     }
 
     fn insert(&mut self, entity: &EntityEntry, entity_names: &HashSet<&str>) {
-        // Walk the dotted name left-to-right. While the prefix is a
-        // known namespace (no entity with that prefix exists), descend
-        // into namespace sub-builders. The first time we hit a prefix
-        // that *is* an entity in the listing, switch to nested-type
-        // mode and walk leaves instead.
         let (ns_prefix, type_chain) = split_at_first_entity_prefix(&entity.name, entity_names);
         let mut cur_ns = self;
         for segment in ns_prefix.split('.').filter(|s| !s.is_empty()) {
@@ -193,11 +148,6 @@ impl NsBuilder {
                     NsBuilder::new(path)
                 });
         }
-        // type_chain is the dotted run of entity names from the outer
-        // type down to `entity` itself. Walk it the same way but through
-        // LeafBuilder::nested rather than NsBuilder::children. Each
-        // intermediate name must already exist as an entity (asserted
-        // by `split_at_first_entity_prefix`).
         let mut chain = type_chain.split('.').filter(|s| !s.is_empty()).peekable();
         let mut cursor_leaves = &mut cur_ns.leaves;
         let mut acc_name = ns_prefix.to_string();
@@ -211,16 +161,12 @@ impl NsBuilder {
                 .entry(acc_name.clone())
                 .or_insert_with(|| LeafBuilder::new(placeholder_entity(&acc_name)));
             if is_last {
-                // Real data for `entity` — overwrite the placeholder
-                // (or keep what's there if we got here via the outer
-                // already being seeded).
                 entry.entity = entity.clone();
             }
             cursor_leaves = &mut entry.nested;
         }
     }
 
-    /// Total entity count contained under this builder, recursively.
     fn entity_count(&self) -> usize {
         self.leaves.values().map(LeafBuilder::count).sum::<usize>()
             + self
@@ -231,9 +177,7 @@ impl NsBuilder {
     }
 
     fn into_children(self) -> Vec<Node> {
-        // Render order: leaves directly here ("globals" of this
-        // namespace) before sub-namespaces. Both alphabetical via
-        // the BTreeMap iteration.
+        // Types before sub-namespaces.
         let mut globals: Vec<Node> = self
             .leaves
             .into_values()
@@ -252,8 +196,6 @@ impl NsBuilder {
             label: segment,
             kind: "namespace".to_string(),
             badge: Some(format!("{count}")),
-            // Match the synthetic "-" bucket — keep all namespaces
-            // folded until the user opens them.
             default_collapsed: true,
             children: self.into_children(),
             ..Default::default()
@@ -261,21 +203,12 @@ impl NsBuilder {
     }
 }
 
-/// Split a dotted name into `(namespace_prefix, type_chain)`. The
-/// type_chain starts at the first segment whose prefix is itself an
-/// entity in the listing — every segment after that is a nested type
-/// under the previous one.
-///
-/// `Foo.Bar.Baz` where `Foo.Bar` is an entity → `("Foo", "Bar.Baz")`.
-/// `Foo.Bar.Baz` where nothing matches → `("Foo.Bar", "Baz")` (the
-/// final segment is always the leaf, dotted prefix is the namespace).
+/// `(namespace, outer.nested…)`: `Foo.Bar.Baz` is `("Foo", "Bar.Baz")` if `Foo.Bar` is an entity,
+/// else `("Foo.Bar", "Baz")`.
 fn split_at_first_entity_prefix<'a>(
     name: &'a str,
     entity_names: &HashSet<&str>,
 ) -> (&'a str, &'a str) {
-    // Iterate dot positions; for each one, ask "is the part up to here
-    // a known entity?". First hit splits the name into "namespace of
-    // that outer type" + "outer-and-everything-after".
     for (idx, _) in name.match_indices('.') {
         let prefix = &name[..idx];
         if entity_names.contains(prefix) {
@@ -288,7 +221,6 @@ fn split_at_first_entity_prefix<'a>(
             return (outer_ns, &name[chain_start..]);
         }
     }
-    // No entity prefix matched → classic namespace.leaf split.
     match name.rfind('.') {
         Some(i) => (&name[..i], &name[i + 1..]),
         None => ("", name),
@@ -299,11 +231,7 @@ fn name_namespace(name: &str) -> &str {
     name.rfind('.').map(|i| &name[..i]).unwrap_or("")
 }
 
-/// Stand-in entity used when a nested type is inserted before its
-/// outer type. The real entity overwrites it once seen. In practice
-/// the build_root sorts by length, so outer always lands first and
-/// these never actually surface — but keeping the fallback makes
-/// `insert` robust against unsorted input.
+/// Stands in for an outer type until its own entry is inserted.
 fn placeholder_entity(name: &str) -> EntityEntry {
     EntityEntry {
         kind: super::EntityKind::Class,
@@ -312,17 +240,13 @@ fn placeholder_entity(name: &str) -> EntityEntry {
 }
 
 fn leaf_node(entity: &EntityEntry) -> Node {
-    // Leaf labels show just the last segment — the parent namespace
-    // chain is already implied by indentation in the tree.
     let (_, leaf) = split_namespace(&entity.name);
     let kind = entity.kind.as_str();
     Node {
         id: format!("type:{}", entity.name),
         label: leaf.to_string(),
         kind: kind.to_string(),
-        // Same string in `kind` and in the `kind` facet, but the facet
-        // is what the frontend filter UI uses; `kind` is just the
-        // renderer hint. Cheap to duplicate.
+        // The facet feeds the filter UI, `kind` the renderer.
         facets: [("kind".to_string(), kind.to_string())]
             .into_iter()
             .collect(),
@@ -331,9 +255,6 @@ fn leaf_node(entity: &EntityEntry) -> Node {
     }
 }
 
-/// Split a fully-qualified type name into `(namespace, leaf)`. For
-/// `UnityEngine.UI.Image` that's `("UnityEngine.UI", "Image")`; for
-/// `<Module>` that's `("", "<Module>")`.
 fn split_namespace(name: &str) -> (&str, &str) {
     match name.rfind('.') {
         Some(dot) => (&name[..dot], &name[dot + 1..]),
@@ -362,14 +283,11 @@ mod tests {
         ];
         let root = build_root("Assembly-CSharp.dll", &entities);
         assert_eq!(root.children.len(), 2);
-        // Unnamespaced types live under a synthetic "-" bucket (matches
-        // Avalonia ILSpy's UI convention for "no namespace").
         assert_eq!(root.children[0].label, "-");
         assert_eq!(root.children[0].kind, "namespace");
         assert_eq!(root.children[0].badge.as_deref(), Some("1"));
         assert_eq!(root.children[0].children[0].label, "<Module>");
         assert_eq!(root.children[0].children[0].kind, "class");
-        // Real namespace nodes follow.
         assert_eq!(root.children[1].label, "UnityEngine");
         assert_eq!(root.children[1].badge.as_deref(), Some("3"));
         let ue = &root.children[1];
@@ -396,9 +314,6 @@ mod tests {
 
     #[test]
     fn nested_types_attach_to_outer() {
-        // ilspy lists nested types as `Outer.Inner` with the same dot
-        // syntax as namespaces. Disambiguate by checking whether the
-        // dotted prefix is itself an entity in the listing.
         let entities = vec![
             class("AchievementHandler"),
             EntityEntry {
