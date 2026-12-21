@@ -1,17 +1,21 @@
 // TODO(ai-review): review for style and correctness
 //! Fields that only one version of an object has and that hold the value Unity deserializes
-//! for a missing field: the script constructor's initializer, otherwise zero.
+//! for a missing field: the script constructor's initializer, the shader's default for a
+//! material property, otherwise zero.
 
+mod material;
+
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use anyhow::Result;
-use rabex_env::handle::SerializedFileHandle;
-use rabex_env::rabex::objects::pptr::PathId;
+use rabex_env::rabex::objects::ClassId;
 use rabex_env::rabex::typetree::TypeTreeProvider;
 use rabex_env::resolver::EnvResolver;
 use rabex_env::unity_typetree_gen::{FieldDefault, FieldDefaults};
 use serde_value::Value;
 
+use crate::unity::serializedfile::dump_value::ReadObject;
 use crate::unity::serializedfile::markers::as_i64;
 
 /// Whether object diffs drop one-sided default fields.
@@ -20,16 +24,20 @@ pub const ENABLED: bool = true;
 /// Defaults of engine objects and of fields without nested defaults.
 pub static NO_DEFAULTS: FieldDefaults = FieldDefaults(BTreeMap::new());
 
-/// Defaults of the object at `path_id`: its MonoBehaviour script's constructor, [`NO_DEFAULTS`] for
-/// engine objects.
+/// Defaults of `object`: its MonoBehaviour script's constructor or its Material shader's;
+/// [`NO_DEFAULTS`] for other engine objects.
 pub fn object_defaults<'env, R: EnvResolver, P: TypeTreeProvider>(
-    file: &SerializedFileHandle<'env, R, P>,
-    path_id: PathId,
-) -> Result<&'env FieldDefaults> {
-    match file.object_at::<()>(path_id)?.mono_script()? {
-        Some(script) => file.env.field_defaults_for_script(&script),
-        None => Ok(&NO_DEFAULTS),
-    }
+    object: &ReadObject<'env, R, P>,
+) -> Result<Cow<'env, FieldDefaults>> {
+    let file = object.file();
+    Ok(match object.class_id() {
+        ClassId::MonoBehaviour => match file.object_at::<()>(object.path_id())?.mono_script()? {
+            Some(script) => Cow::Borrowed(file.env.field_defaults_for_script(&script)?),
+            None => Cow::Borrowed(&NO_DEFAULTS),
+        },
+        ClassId::Material => Cow::Owned(material::defaults(file, &object.value)?),
+        _ => Cow::Borrowed(&NO_DEFAULTS),
+    })
 }
 
 /// Whether a map at any depth has an entry only one side has.

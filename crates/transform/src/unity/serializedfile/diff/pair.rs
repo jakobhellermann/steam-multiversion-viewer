@@ -15,13 +15,13 @@ pub fn prepare<R: EnvResolver, P: TypeTreeProvider>(
     normalize::normalize(base)?;
     normalize::normalize(target)?;
     if one_sided::ENABLED && one_sided::has_one_sided_fields(&base.value, &target.value) {
-        let base_defaults = one_sided::object_defaults(base.file(), base.path_id())?;
-        let target_defaults = one_sided::object_defaults(target.file(), target.path_id())?;
+        let base_defaults = one_sided::object_defaults(base)?;
+        let target_defaults = one_sided::object_defaults(target)?;
         one_sided::strip(
             &mut base.value,
-            base_defaults,
+            &base_defaults,
             &mut target.value,
-            target_defaults,
+            &target_defaults,
         );
     }
     Ok(())
