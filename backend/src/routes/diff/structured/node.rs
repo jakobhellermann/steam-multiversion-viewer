@@ -527,9 +527,17 @@ impl Dumped {
     #[cfg(feature = "unity")]
     fn unity(mime: &'static str, text: String) -> Self {
         use std::borrow::Cow;
-        let diff_key = match transform::unity::serializedfile::markers::pptr_diff_key(&text) {
-            Cow::Borrowed(_) => None,
-            Cow::Owned(key) => Some(key),
+        use transform::unity::serializedfile::dump_value::MIME_JSON;
+        use transform::unity::serializedfile::markers::pptr_diff_key;
+
+        let refs_blanked = pptr_diff_key(&text);
+        let diff_key = if mime == MIME_JSON && refs_blanked.contains(",\n") {
+            Some(refs_blanked.replace(",\n", "\n"))
+        } else {
+            match refs_blanked {
+                Cow::Borrowed(_) => None,
+                Cow::Owned(key) => Some(key),
+            }
         };
         Dumped {
             diff_key,
@@ -756,6 +764,19 @@ mod tests {
                 "--- t\n+++ b\n@@ -1,2 +1,2 @@\n \"{}\"\n-\"old\"\n+\"new\"\n",
                 pptr_marker("obj:1", "Moss", "Transform", ""),
             )
+        );
+    }
+
+    #[cfg(feature = "unity")]
+    #[test]
+    fn node_body_ignores_trailing_commas_in_json() {
+        let dump = |text: &str| Dumped::unity("application/json", text.to_string());
+        let old = dump("[\n  \"a\",\n  \"b\"\n]\n");
+        let new = dump("[\n  \"a\",\n  \"b\",\n  \"c\"\n]\n");
+        let content = node_body(Some(new), Some(old), "b", "t").unwrap();
+        assert_eq!(
+            content.text,
+            "--- t\n+++ b\n@@ -1,4 +1,5 @@\n [\n   \"a\",\n   \"b\",\n+  \"c\"\n ]\n"
         );
     }
 
