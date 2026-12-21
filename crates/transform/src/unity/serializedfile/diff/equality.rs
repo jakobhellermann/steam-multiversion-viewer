@@ -39,9 +39,11 @@ pub(crate) fn matched_status<R: EnvResolver, P: TypeTreeProvider>(
     }
 
     // Only decode where it can help: pptr renumbers keep the byte length, one-sided
-    // fields change the typetree.
+    // fields change the typetree, one-sided map entries (Material properties) live in a map.
     let decode = bb.len() == tb.len()
-        || one_sided::ENABLED && types_differ(base_file, base_pid, target_file, target_pid);
+        || one_sided::ENABLED
+            && (types_differ(base_file, base_pid, target_file, target_pid)
+                || has_map(base_file, base_pid));
     if decode && objects_equal_modulo_pptr(base_file, base_pid, target_file, target_pid)? {
         return Ok(NodeStatus::Unchanged);
     }
@@ -51,6 +53,16 @@ pub(crate) fn matched_status<R: EnvResolver, P: TypeTreeProvider>(
         return Ok(NodeStatus::Unchanged);
     }
     Ok(NodeStatus::Changed)
+}
+
+/// An object without a typetree counts as holding a map, so decoding it reports why it can't.
+fn has_map<R: EnvResolver, P: TypeTreeProvider>(
+    file: &SerializedFileHandle<'_, R, P>,
+    pid: PathId,
+) -> bool {
+    file.object_at::<()>(pid)
+        .and_then(|object| Ok(object.typetree()?.contains_type("map")))
+        .unwrap_or(true)
 }
 
 fn types_differ<R: EnvResolver, P>(
