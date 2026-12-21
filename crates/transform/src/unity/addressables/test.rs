@@ -282,3 +282,25 @@ fn diff_added_and_removed_keys() {
         crate::unity::addressables::diff::build_diff_from_views(&base, &target, "catalog.bin");
     insta::assert_yaml_snapshot!(tree);
 }
+
+#[test]
+fn strip_bundle_hash_takes_the_hash_from_either_side() {
+    use crate::unity::addressables::strip_bundle_hash;
+
+    let names = [
+        "atlases_assets_abyss_0a1b2c3d4e5f60718293a4b5c6d7e8f9.bundle",
+        "7847508b8eac42edb86c183375f47275_unitybuiltinassets.bundle",
+        "dust_02.bundle",
+        "catalog.bin",
+    ];
+
+    assert_eq!(
+        names.map(strip_bundle_hash),
+        [
+            "atlases_assets_abyss",
+            "unitybuiltinassets",
+            "dust_02.bundle",
+            "catalog.bin",
+        ]
+    );
+}

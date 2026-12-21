@@ -16,11 +16,16 @@ mod test;
 
 use std::collections::BTreeMap;
 use std::io::Cursor;
+use std::path::Path;
 
 use anyhow::{Context as _, Result};
+use rabex_env::Environment;
+use rabex_env::addressables::ArchivePath;
 use rabex_env::addressables::catalog::{
     AddressablesCatalog, AssetBundleRequestOptions, ResourceLocation, resource_providers,
 };
+use rabex_env::rabex::typetree::TypeTreeProvider;
+use rabex_env::resolver::EnvResolver;
 
 use crate::structured::Node;
 
@@ -167,7 +172,7 @@ const RUNTIME_PATH: &str = "{UnityEngine.AddressableAssets.Addressables.RuntimeP
 /// Bundle label: the hash-stripped file name from the location's
 /// primary key.
 pub(crate) fn bundle_label(loc: &ResourceLocation) -> String {
-    strip_hash_suffix(&loc.primary_key)
+    strip_bundle_hash(&loc.primary_key)
 }
 
 /// internal_id → data-dir-relative file path: replaces the RuntimePath
@@ -178,15 +183,59 @@ pub(crate) fn runtime_file_path(internal_id: &str) -> String {
         .replace('\\', "/")
 }
 
-/// File name with the `_<hash32>` build suffix before `.bundle` stripped.
-pub(crate) fn strip_hash_suffix(file_name: &str) -> String {
+/// Bundle file name without its build hash: `<group>_<hash32>.bundle` and Unity's built-in
+/// `<hash32>_unitybuiltinassets.bundle` become `<group>` and `unitybuiltinassets`.
+pub(crate) fn strip_bundle_hash(file_name: &str) -> String {
     let Some(stem) = file_name.strip_suffix(".bundle") else {
         return file_name.to_owned();
     };
-    match stem.rsplit_once('_') {
-        Some((group, hash)) if is_hash32(hash) => group.to_owned(),
-        _ => file_name.to_owned(),
+    if let Some((group, hash)) = stem.rsplit_once('_')
+        && is_hash32(hash)
+    {
+        return group.to_owned();
     }
+    if let Some((hash, name)) = stem.split_once('_')
+        && is_hash32(hash)
+    {
+        return name.to_owned();
+    }
+    file_name.to_owned()
+}
+
+/// `path` with [`strip_bundle_hash`] applied to its file name: the same bundle across rebuilds.
+pub(crate) fn without_bundle_hash(path: &str) -> String {
+    match path.rsplit_once('/') {
+        Some((dir, name)) => format!("{dir}/{}", strip_bundle_hash(name)),
+        None => strip_bundle_hash(path),
+    }
+}
+
+/// An external file's name with an addressables CAB replaced by its hash-free bundle path. A rebuild
+/// changes the CAB name together with the bundle hash; the suffix keeps a scene's `.sharedAssets` apart.
+pub(crate) fn external_file_key<R: EnvResolver, P: TypeTreeProvider>(
+    env: &Environment<R, P>,
+    path_name: &str,
+) -> Option<String> {
+    let Some(archive) = ArchivePath::try_parse(Path::new(path_name)).ok()? else {
+        return Some(path_name.to_owned());
+    };
+    let bundle = cab_bundle(env, archive.bundle).ok()??;
+    let entry = archive
+        .file
+        .strip_prefix(archive.bundle)
+        .unwrap_or(archive.file);
+    Some(format!("{}{entry}", without_bundle_hash(bundle.to_str()?)))
+}
+
+/// The bundle holding the archive `cab`, relative to the addressables build folder.
+pub(crate) fn cab_bundle<'env, R: EnvResolver, P: TypeTreeProvider>(
+    env: &'env Environment<R, P>,
+    cab: &str,
+) -> Result<Option<&'env Path>> {
+    Ok(env
+        .addressables()?
+        .and_then(|addressables| addressables.cab_to_bundle.get(cab))
+        .map(|bundle| bundle.as_path()))
 }
 
 fn is_hash32(s: &str) -> bool {

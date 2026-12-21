@@ -37,6 +37,8 @@ use std::fmt::Write as _;
 use rabex_env::rabex::objects::pptr::{FileId, PPtr, PathId};
 use serde_value::Value;
 
+use crate::unity::addressables::without_bundle_hash;
+
 /// Prefix every marker starts with. Picked to be conspicuous in a JSON
 /// dump (no real Unity field starts with `__`) so accidental matches
 /// are unlikely.
@@ -87,9 +89,9 @@ pub fn pptr_marker(ref_: &str, target: &str, type_id: &str, file: &str) -> Strin
     out
 }
 
-/// `text` with every pptr marker's `ref` blanked, so two dumps compare equal when their
-/// pptrs differ only in path id; the label, type and file still tell the targets apart.
-pub fn without_pptr_refs(text: &str) -> Cow<'_, str> {
+/// `text` with every pptr marker's `ref` blanked and its file's bundle hash stripped, so two dumps
+/// compare equal when their pptrs differ only in path id or in a rebuilt bundle's name.
+pub fn pptr_diff_key(text: &str) -> Cow<'_, str> {
     let prefix = format!("{MARK_PREFIX}{MARK_TYPE_PPTR}{MARK_SEP}");
     if !text.contains(&prefix) {
         return Cow::Borrowed(text);
@@ -104,6 +106,20 @@ pub fn without_pptr_refs(text: &str) -> Cow<'_, str> {
             .find(MARK_SEP)
             .expect("a pptr marker has fields after its ref");
         rest = &rest[ref_len..];
+
+        let file_start = rest
+            .match_indices(MARK_SEP)
+            .nth(2)
+            .map(|(i, sep)| i + sep.len())
+            .expect("a pptr marker has a target, type and file after its ref");
+        out.push_str(&rest[..file_start]);
+        rest = &rest[file_start..];
+
+        let file_len = rest
+            .find('"')
+            .expect("a pptr marker ends with its JSON string");
+        out.push_str(&without_bundle_hash(&rest[..file_len]));
+        rest = &rest[file_len..];
     }
     out.push_str(rest);
     Cow::Owned(out)
@@ -218,23 +234,30 @@ mod tests {
     }
 
     #[test]
-    fn without_pptr_refs_blanks_only_the_ref() {
+    fn pptr_diff_key_blanks_the_ref_and_the_bundle_hash() {
         let text = format!(
-            "{{\"a\": \"{}\",\n\"b\": \"{}\", \"c\": \"{}\"}}\n",
+            "{{\"a\": \"{}\",\n\"b\": \"{}\", \"c\": \"{}\", \"d\": \"{}\"}}\n",
             pptr_marker("obj:5", "Player", "Transform", ""),
             pptr_marker("archive:X/obj:-7", "Hand", "SpriteRenderer", "a/b.bundle"),
             classref_marker("type:Foo", "Foo", "Managed/A.dll"),
+            pptr_marker(
+                "archive:CAB-1/obj:3",
+                "Sprites-Default",
+                "Material",
+                "aa/7847508b8eac42edb86c183375f47275_unitybuiltinassets.bundle"
+            ),
         );
         assert_eq!(
-            without_pptr_refs(&text),
+            pptr_diff_key(&text),
             format!(
-                "{{\"a\": \"{}\",\n\"b\": \"{}\", \"c\": \"{}\"}}\n",
+                "{{\"a\": \"{}\",\n\"b\": \"{}\", \"c\": \"{}\", \"d\": \"{}\"}}\n",
                 pptr_marker("", "Player", "Transform", ""),
                 pptr_marker("", "Hand", "SpriteRenderer", "a/b.bundle"),
                 classref_marker("type:Foo", "Foo", "Managed/A.dll"),
+                pptr_marker("", "Sprites-Default", "Material", "aa/unitybuiltinassets"),
             )
         );
-        assert!(matches!(without_pptr_refs("{}\n"), Cow::Borrowed("{}\n")));
+        assert!(matches!(pptr_diff_key("{}\n"), Cow::Borrowed("{}\n")));
     }
 
     #[test]

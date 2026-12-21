@@ -7,6 +7,7 @@ use rabex_env::resolver::EnvResolver;
 use serde_value::Value;
 
 use crate::structured::NodeStatus;
+use crate::unity::addressables::external_file_key;
 
 use super::super::markers::pptr_from_map;
 use super::super::one_sided_defaults;
@@ -170,7 +171,7 @@ fn pptr_target_identity<R: EnvResolver, P: TypeTreeProvider>(
     let file_key = if pptr.is_local() {
         String::new()
     } else {
-        pptr.file_identifier(file.file)?.pathName.clone()
+        external_file_key(file.env, &pptr.file_identifier(file.file)?.pathName)?
     };
     let obj = file.deref(pptr.typed::<Value>()).ok()?;
     let class = obj.class_id();

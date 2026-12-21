@@ -481,9 +481,10 @@ fn external_target<R: EnvResolver, P: TypeTreeProvider>(
         return (external_to_depot_path(data_dir, raw_name), bare_ref);
     };
 
-    let addressables = env.addressables().ok().flatten();
     let aa_build = env.addressables_build_folder().ok().flatten();
-    let bundle_rel = addressables.and_then(|a| a.cab_to_bundle.get(archive.bundle));
+    let bundle_rel = crate::unity::addressables::cab_bundle(env, archive.bundle)
+        .ok()
+        .flatten();
     let (Some(aa_build), Some(bundle_rel)) = (aa_build, bundle_rel) else {
         return (external_to_depot_path(data_dir, raw_name), bare_ref);
     };

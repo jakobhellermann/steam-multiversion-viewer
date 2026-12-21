@@ -529,7 +529,7 @@ impl Dumped {
     #[cfg(feature = "unity")]
     fn unity(mime: &'static str, text: String) -> Self {
         use std::borrow::Cow;
-        let diff_key = match transform::unity::serializedfile::markers::without_pptr_refs(&text) {
+        let diff_key = match transform::unity::serializedfile::markers::pptr_diff_key(&text) {
             Cow::Borrowed(_) => None,
             Cow::Owned(key) => Some(key),
         };
