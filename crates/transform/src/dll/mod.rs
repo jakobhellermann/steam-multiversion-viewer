@@ -203,7 +203,7 @@ fn parse_entity_list(raw: &str) -> Vec<EntityEntry> {
         }
         out.push(EntityEntry {
             kind,
-            name: name.to_string(),
+            name: name.replace('+', "."),
         });
     }
     out
@@ -548,6 +548,13 @@ mod tests {
         assert_eq!(out[0].name, "UnityEngine.Vector3");
         assert_eq!(out[0].kind, EntityKind::Class);
         assert_eq!(out[2].kind, EntityKind::Enum);
+    }
+
+    #[test]
+    fn names_nested_types_with_dots() {
+        let raw = "Class HealthManager\nEnum HealthManager+IgnoreFlags\n";
+        let names: Vec<String> = parse_entity_list(raw).into_iter().map(|e| e.name).collect();
+        assert_eq!(names, ["HealthManager", "HealthManager.IgnoreFlags"]);
     }
 
     #[test]

@@ -50,7 +50,7 @@ pub async fn build_tree(
 /// from `build_tree` so it's unit-testable without needing ilspy on
 /// PATH, and reused by [`super::diff`] for the diff-tagged variant.
 pub fn build_root(file_label: &str, entities: &[EntityEntry]) -> Node {
-    // ilspy's `-l` output prints nested types as `Outer.Inner`, the same
+    // `list_entities` names nested types `Outer.Inner`, the same
     // shape as a namespaced type — there's no syntactic marker. But the
     // listing also contains the outer type as its own entry. So a `.`
     // is a nested separator iff the prefix-up-to-the-dot is itself an
