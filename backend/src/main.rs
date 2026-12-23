@@ -37,6 +37,7 @@ manifests, and (optionally) mount the depot as a filesystem.",
 struct ApiDoc;
 
 #[derive(Parser)]
+#[command(version)]
 struct Args {
     /// Open the frontend in the default browser after starting
     #[arg(long)]
